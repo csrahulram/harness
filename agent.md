@@ -164,6 +164,11 @@ so they compare on identical prompts.
 | ---- | ----- | ----- |
 | local, cuda in docker | Qwen3-0.6B onnx | 77.1 |
 | ollama | qwen3:8b gguf | 78.8 |
+| claude | claude code cli | subscription |
+
+`AGENT_BACKEND=claude` shells out to `claude -p --output-format json`, which runs
+on the Claude subscription, no api key. Do not pass `--bare`, it forces
+`ANTHROPIC_API_KEY` and reports "Not logged in". The trace gains `cost`.
 
 Thirteen times the parameters at the same speed, and turns are about 1s because
 ollama reuses the prefix cache instead of re-encoding the history.
@@ -183,6 +188,34 @@ while the jaw moves on real tokens. The face exposes `open()`, `feed(chunk)` and
 accepts the same callback and emits one chunk at the end.
 
 Counting to three cost 113 tokens, 100 of them reasoning.
+
+## 🛠️ Coding agent
+
+`src/agents/coder/main.ts` writes a patch inside a throwaway git worktree and
+then has to prove it. The agent gets `Read Write Edit Glob Grep` and **no Bash**:
+it writes code, the gate runner executes. Nothing commits, pushes or publishes
+yet.
+
+`Worktree.create()` branches to `agent/task-<stamp>` under `.worktrees/`.
+`Gates.run()` returns five checks: changed, guarded paths, ignored guards,
+secrets, typecheck.
+
+Guarded paths live in `src/modules/Gates.ts`, which is itself guarded, together
+with `.env`, `.git/`, `.github/` and `Worktree.ts`.
+
+Three traps found by attacking it:
+
+1. Trimming the whole of `git status --porcelain` strips the leading space of the
+   first line only, shifting that one path by a character. A first file edit to
+   `.env` would have read as `env` and slipped the `startsWith` guard. Use
+   `git diff --name-only HEAD`.
+2. Git based gates cannot see gitignored files, so a written `.env` was invisible.
+   The `ignored guards` check treats the existence of such a file in a fresh
+   worktree as a violation.
+3. A `node_modules` junction inside a worktree is deleted through by
+   `git worktree remove --force`, which wiped the real `node_modules`. No junction
+   is created now, resolution walks up to the repo, and `remove()` refuses a
+   worktree that holds a `node_modules`.
 
 ## 💬 Chat and viewer
 

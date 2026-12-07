@@ -1,5 +1,6 @@
 // Base class for agents: owns the model, its memory, its traces, its mcp servers and its skills
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
 import path from "node:path";
 import modelLoader from "../modules/ModelLoader.js";
 
@@ -52,6 +53,11 @@ export abstract class Agent {
     ollamaUrl = process.env.OLLAMA_URL ?? "http://127.0.0.1:11434";
     ollamaModel = process.env.OLLAMA_MODEL ?? "qwen3:8b";
     thinks = process.env.AGENT_THINK !== "false";
+
+    claudeBin = process.env.CLAUDE_BIN ?? "claude";
+    claudeModel = process.env.CLAUDE_MODEL ?? "";
+    claudeTools = process.env.CLAUDE_TOOLS ?? "";
+    cwd = process.cwd();
 
     system = "";
     maxTokens = 256;
@@ -198,11 +204,74 @@ export abstract class Agent {
     }
 
     get engine() {
-        return this.backend === "ollama" ? this.ollamaModel : this.model;
+        if (this.backend === "ollama") return this.ollamaModel;
+        if (this.backend === "claude") return this.claudeModel || "claude-code";
+        return this.model;
+    }
+
+    protected claude(prompt: string, options: { cwd?: string; tools?: string; timeoutMs?: number } = {}) {
+        const args = ["-p", "--output-format", "json"];
+        if (this.claudeModel) args.push("--model", this.claudeModel);
+        if (this.system) args.push("--append-system-prompt", this.system);
+
+        const tools = options.tools ?? this.claudeTools;
+        if (tools) args.push("--allowed-tools", tools);
+        else args.push("--disallowed-tools", "Bash Edit Write Read Glob Grep WebFetch WebSearch Task");
+
+        return new Promise<any>((resolve, reject) => {
+            const child = spawn(this.claudeBin, args, {
+                cwd: options.cwd ?? this.cwd,
+                windowsHide: true,
+            });
+
+            let out = "";
+            let err = "";
+            const timer = setTimeout(() => child.kill(), options.timeoutMs ?? 600000);
+
+            child.stdout.on("data", piece => out += piece);
+            child.stderr.on("data", piece => err += piece);
+            child.on("error", reject);
+            child.on("close", code => {
+                clearTimeout(timer);
+                if (code !== 0 && !out) return reject(new Error(`claude exited ${code}: ${err.slice(0, 400)}`));
+                try {
+                    resolve(JSON.parse(out));
+                } catch {
+                    reject(new Error(`claude gave no json: ${out.slice(0, 300)}`));
+                }
+            });
+
+            child.stdin.end(prompt);
+        });
+    }
+
+    private async callClaude(history: Message[], onToken?: OnToken) {
+        const prompt = history
+            .filter(message => message.role !== "system")
+            .map(message => `${message.role}: ${message.content}`)
+            .join("\n\n");
+
+        const data = await this.claude(prompt);
+
+        if (data.is_error) throw new Error(String(data.result).slice(0, 300));
+
+        const raw = String(data.result ?? "").trim();
+        if (onToken) onToken({ content: raw });
+
+        const seconds = (data.duration_api_ms ?? 0) / 1000;
+        const tokens = data.usage?.output_tokens ?? null;
+
+        return {
+            raw,
+            tokens,
+            tokensPerSecond: seconds && tokens ? +(tokens / seconds).toFixed(2) : null,
+            promptTokens: data.usage?.input_tokens ?? null,
+            cost: data.total_cost_usd ?? null,
+        };
     }
 
     async load() {
-        if (this.backend === "ollama") return null;
+        if (this.backend !== "local") return null;
 
         if (!this.generator) {
             const started = Date.now();
@@ -303,8 +372,8 @@ export abstract class Agent {
         await this.trace("model.call.start", { backend: this.backend, engine: this.engine, messages: history.length, maxTokens: this.maxTokens, streaming: Boolean(onToken) });
 
         const started = Date.now();
-        const result = this.backend === "ollama"
-            ? await this.callOllama(history, onToken)
+        const result = this.backend === "ollama" ? await this.callOllama(history, onToken)
+            : this.backend === "claude" ? await this.callClaude(history, onToken)
             : await this.callLocal(history, onToken);
         const durationMs = Date.now() - started;
 
@@ -318,6 +387,7 @@ export abstract class Agent {
             tokens,
             promptTokens: result.promptTokens,
             tokensPerSecond: result.tokensPerSecond ?? (tokens ? +(tokens / (durationMs / 1000)).toFixed(2) : null),
+            cost: (result as any).cost ?? null,
             thinking,
             answer,
         });
