@@ -7,14 +7,27 @@
   "type": "module",
   "main": "dist/init.js",
   "scripts": {
-    "dev": "npm run watch",
-    "watch": "tsx watch --include \"src/**/*.ts\" src/init.ts",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "docker compose up --build dev",
+    "dev:local": "tsx watch --include \"src/**/*.ts\" src/init.ts",
+    "build": "docker compose build",
+    "build:local": "tsc -p tsconfig.json",
+    "test": "docker compose run --rm --no-deps dev npm run test:local",
+    "test:local": "tsc --noEmit -p tsconfig.json",
+    "deploy": "docker compose up -d --build app",
+    "down": "docker compose down",
+    "logs": "docker compose logs -f",
+    "backup": "node scripts/backup.mjs",
+    "restore": "node scripts/restore.mjs",
+    "dev:container": "nodemon --legacy-watch --watch src --ext ts,js,html,css --exec \"tsx src/init.ts\"",
+    "dev:gpu": "docker compose up --build gpu",
+    "build:gpu": "docker compose build gpu"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/ws": "^8.18.2",
-    "tsx": "^4.23.15"
+    "nodemon": "^3.1.14",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
   },
   "dependencies": {
     "@huggingface/hub": "^2.17.9",

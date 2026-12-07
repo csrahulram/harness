@@ -1,0 +1,9 @@
+node_modules
+dist
+models
+workspace
+backups
+.git
+.vscode
+.freebuff
+npm-debug.log

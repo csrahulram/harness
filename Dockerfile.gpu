@@ -1,0 +1,18 @@
+# GPU execution environment. onnxruntime-node reaches the card through the CUDA provider.
+FROM nvidia/cuda:13.0.1-cudnn-runtime-ubuntu24.04 AS base
+WORKDIR /app
+ENV NODE_ENV=development
+ENV ONNXRUNTIME_NODE_INSTALL=cuda12
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl ca-certificates \
+    && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+COPY package.json package-lock.json ./
+RUN npm ci \
+    && node node_modules/onnxruntime-node/script/install.js --onnxruntime-node-install=cuda12
+
+FROM base AS dev
+COPY . .
+EXPOSE 3000 3100 3200
+CMD ["npm", "run", "dev:container"]

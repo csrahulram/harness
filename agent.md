@@ -73,17 +73,68 @@ and no onnx export.
 
 ## 🚧 Open items
 
-1. `api/modules/generate.ts` returns 503, it is a stub waiting for the default agent
-2. No default agent yet. Create `src/agents/default/main.ts` extending `Agent`,
-   point `generate.ts` at it, wire the chat enter key
+1. `maxTokens` is 256. A real answer used 223 of them with thinking on, so the
+   think block nearly starves the answer. 1024 is a saner floor
+2. `recall()` is keyword overlap, not semantic. Swap in all-MiniLM-L6-v2 later
 3. `skills/image/main.ts` is unverified. Four assumptions to check once weights
    land: onnx input/output names, timestep dtype (int64 vs float32), whether raw
    ort-node accepts the webgpu execution provider, and the sigma value for turbo
 4. `onnxruntime-node` is imported directly but is only a transitive dependency,
    add it to package.json
+7. Chat hardcodes port 3200 through `location.hostname`, alternate API ports
+   break the UI
+8. Requests are serial, one model and one `/api/generate` at a time
 5. transformers.js has no diffusion pipeline, text to image needs onnxruntime-node
    wired by hand or an external backend
 6. Device should become per role, not global, tiny classifiers may be faster on cpu
+
+## 🐳 Docker
+
+Execution runs in docker, data stays on the host through volume mounts
+(`models/`, `workspace/`). There is no database, those two folders are the state.
+
+| command | does |
+| ------- | ---- |
+| `npm run dev` | cpu container, live reload |
+| `npm run dev:gpu` | cuda container, live reload |
+| `npm run dev:local` | host native, webgpu |
+| `npm run build` / `build:gpu` | build images |
+| `npm test` | typecheck inside the container |
+| `npm run deploy` | production image, detached |
+| `npm run backup` / `restore` | host state to and from `backups/<stamp>/` |
+
+Host ports are overridable: `CHAT_PORT`, `DASHBOARD_PORT`, `API_PORT`. Port 3200
+often clashes with another project on this machine.
+
+`tsx watch` cannot see host edits inside a container, windows to linux bind
+mounts deliver no inotify events, so the container runs `nodemon --legacy-watch`
+while the host keeps `tsx watch`.
+
+## ⚡ CUDA in docker
+
+| path | tok/s |
+| ---- | ----- |
+| host native, webgpu | 78.3 |
+| container, cuda | 77.1 |
+| container, cpu | 27.6 |
+
+Two traps. `onnxruntime-node` reports cuda as `bundled: false`, the EP binaries
+need `ONNXRUNTIME_NODE_INSTALL=cuda12`. That variant is labelled cuda12 but links
+`libcudart.so.13`, so the base image must be CUDA 13
+(`nvidia/cuda:13.0.1-cudnn-runtime-ubuntu24.04`). WebGPU does not work in the
+container, no vulkan adapter. `AGENT_DEVICE` and `AGENT_DTYPE` pick device and
+dtype without a code edit.
+
+## 🙂 Chat face
+
+`src/chat/` renders the logo as five stacked svg layers at different `translateZ`,
+traced out of `MyLogo.fla` (CS6 xfl, one layer, quadratic edges in twips, chained
+into 15 closed loops). The glasses frame is one even-odd path so the lenses are
+real holes and the pupils sit between glass and rim.
+
+`face.js` exposes `Face.set(mood)` and `Face.speak(text, write)`. Moods: idle,
+listening, thinking, talking, happy, confused. Pupil travel is measured from the
+lens bounding boxes at runtime.
 
 ## 📌 Conventions
 
