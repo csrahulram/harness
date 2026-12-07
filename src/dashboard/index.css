@@ -181,3 +181,108 @@ details pre {
     white-space: pre-wrap;
     font-size: 12px;
 }
+
+.cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px 14px;
+    border: 1px solid #23262d;
+    border-radius: 9px;
+    background: #14161c;
+}
+
+.stat.warn {
+    border-color: #7f1d1d;
+    background: #1b1314;
+}
+
+.stat-value {
+    font-size: 22px;
+    font-weight: 600;
+}
+
+.stat-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    color: #71717a;
+}
+
+table.grid {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 8px;
+}
+
+table.grid th {
+    padding: 8px 10px;
+    border-bottom: 1px solid #23262d;
+    color: #71717a;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    text-align: left;
+}
+
+table.grid td {
+    padding: 9px 10px;
+    border-top: 1px solid #1d2027;
+    vertical-align: top;
+}
+
+table.grid tr:not(.head):hover {
+    background: #181b22;
+    cursor: pointer;
+}
+
+table.grid tr.bad td {
+    background: #1a1314;
+}
+
+td.num {
+    font-variant-numeric: tabular-nums;
+    color: #a1a1aa;
+}
+
+td.mono, .mono {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 12px;
+    color: #a5b4fc;
+}
+
+.badge {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+}
+
+.badge.good, .tag.good { background: #14321f; color: #4ade80; }
+.badge.normal, .tag.normal { background: #2a2512; color: #facc15; }
+.badge.bad, .tag.bad { background: #3a1517; color: #f87171; }
+.badge.unrated { background: #1f232b; color: #71717a; }
+
+.card.bad { border-color: #7f1d1d; }
+.card.good { border-color: #166534; }
+
+.back {
+    margin-bottom: 12px;
+    padding: 6px 12px;
+    border: 1px solid #2f333c;
+    border-radius: 7px;
+    background: #181b22;
+    color: #a1a1aa;
+    font: inherit;
+    cursor: pointer;
+}

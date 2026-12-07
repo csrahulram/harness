@@ -63,17 +63,50 @@
             </div>
         </div>
 
-        <form id="prompt-form">
+        <section id="gate">
+            <div id="gate-tabs">
+                <button type="button" id="tab-signin" class="tab active">Sign in</button>
+                <button type="button" id="tab-signup" class="tab">New person</button>
+            </div>
+            <form id="auth-form">
+                <input id="username" type="text" placeholder="Username" autocomplete="username" autofocus>
+                <input id="password" type="password" placeholder="Password" autocomplete="current-password">
+                <input id="displayname" type="text" placeholder="Name the agent should call you" hidden>
+                <button type="submit" id="auth-go">Sign in</button>
+            </form>
+            <p id="auth-note"></p>
+        </section>
+
+        <section id="who" hidden>
+            <span id="who-name"></span>
+            <button type="button" id="relations-open" class="link">Household</button>
+            <button type="button" id="signout" class="link">Sign out</button>
+        </section>
+
+        <dialog id="relations">
+            <h3>Who is who</h3>
+            <p class="dim">The agent uses this to know how to talk to you.</p>
+            <div id="relation-list"></div>
+            <div class="relation-add">
+                <input id="rel-who" type="text" placeholder="Name">
+                <input id="rel-what" type="text" placeholder="is my… (father, sister)">
+                <button type="button" id="rel-add">Add</button>
+            </div>
+            <button type="button" id="relations-close">Done</button>
+        </dialog>
+
+        <form id="prompt-form" hidden>
             <input id="prompt" type="text" placeholder="Ask something" autocomplete="off" autofocus>
             <button type="submit">Enter</button>
             <button type="button" id="clear" title="Clear conversation">Clear</button>
         </form>
 
-        <div id="thread"></div>
+        <div id="thread" hidden></div>
         <pre id="output"></pre>
     </main>
 
     <script src="face.js"></script>
+    <script src="auth.js"></script>
     <script src="index.js"></script>
 </body>
 

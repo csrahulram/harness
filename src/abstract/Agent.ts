@@ -65,6 +65,8 @@ export abstract class Agent {
     mcp: Mcp[] = [];
     skills: Skill[] = [];
 
+    user = "anonymous";
+    about = "";
     session = `${new Date().toISOString().replace(/[:.]/g, "-")}-${Math.random().toString(36).slice(2, 8)}`;
     shortTermLimit = 20;
 
@@ -85,7 +87,7 @@ export abstract class Agent {
                 await mkdir(this.sessionPath, { recursive: true });
                 await writeFile(
                     path.join(this.sessionPath, "session.json"),
-                    JSON.stringify({ agent: this.name, session: this.session, model: this.model, dtype: this.dtype, device: this.device, startedAt: new Date(this.startedAt).toISOString() }, null, 2),
+                    JSON.stringify({ agent: this.name, user: this.user, session: this.session, backend: this.backend, engine: this.engine, model: this.model, dtype: this.dtype, device: this.device, startedAt: new Date(this.startedAt).toISOString() }, null, 2),
                 );
             })();
         }
@@ -365,8 +367,9 @@ export abstract class Agent {
     }
 
     async ask(messages: Message[], onToken?: OnToken) {
-        const history: Message[] = this.system
-            ? [{ role: "system", content: this.system }, ...messages]
+        const preamble = [this.system, this.about].filter(Boolean).join(" ");
+        const history: Message[] = preamble
+            ? [{ role: "system", content: preamble }, ...messages]
             : messages;
 
         await this.trace("model.call.start", { backend: this.backend, engine: this.engine, messages: history.length, maxTokens: this.maxTokens, streaming: Boolean(onToken) });

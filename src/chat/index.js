@@ -17,6 +17,30 @@ function thinkingBlock(node) {
     return body;
 }
 
+function rateBar(node, turn) {
+    const bar = document.createElement('div');
+    bar.className = 'rate';
+
+    for (const rating of ['good', 'normal', 'bad']) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `rate-${rating}`;
+        button.textContent = { good: 'Good', normal: 'Okay', bad: 'Bad' }[rating];
+        button.onclick = async () => {
+            await fetch(url + '/api/feedback', {
+                method: 'POST',
+                headers: Session.headers(),
+                body: JSON.stringify({ agent: 'default', session, rating, turn }),
+            });
+            bar.querySelectorAll('button').forEach(other => other.disabled = true);
+            button.classList.add('chosen');
+        };
+        bar.append(button);
+    }
+
+    node.after(bar);
+}
+
 function bubble(role, text) {
     const node = document.createElement('div');
     node.className = `bubble ${role}`;
@@ -35,6 +59,8 @@ clear.addEventListener('click', async () => {
 });
 
 const port = document.querySelector('meta[name="api-port"]')?.content ?? '5200';
+
+let session = null;
 const url = `http://${location.hostname}:${port}`;
 
 input.addEventListener('focus', () => Face.set('listening'));
@@ -56,7 +82,7 @@ form.addEventListener('submit', async (event) => {
     try {
         const response = await fetch(url + '/api/stream', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: Session.headers(),
             body: JSON.stringify({ prompt: text })
         });
 
@@ -108,9 +134,11 @@ form.addEventListener('submit', async (event) => {
                     }
 
                     if (event.done) {
+                        session = event.session;
                         output.textContent = event.tokensPerSecond
                             ? `${event.tokens} tokens · ${event.tokensPerSecond} tok/s`
                             : '';
+                        rateBar(node, event.turns);
                     }
                 }
             }

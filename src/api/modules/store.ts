@@ -34,17 +34,34 @@ export async function sessions(request: Request, response: Response) {
                 ?? JSON.parse(await readFile(path.join(dir, "session.json"), "utf8").catch(() => "{}"));
             const traces = await lines(path.join(dir, "trace.jsonl"));
             const episodes = await lines(path.join(dir, "episodes.jsonl"));
+            const votes = await lines(path.join(dir, "feedback.jsonl"));
             const last = traces.at(-1);
+
+            const started = meta.startedAt ? Date.parse(meta.startedAt) : null;
+            const ended = last?.at ? Date.parse(last.at) : null;
+
+            const tally = { good: 0, normal: 0, bad: 0 };
+            for (const vote of votes) if (vote.rating in tally) tally[vote.rating as keyof typeof tally]++;
+
+            const spend = traces
+                .filter(entry => entry.type === "model.call.done")
+                .reduce((total, entry) => total + (entry.data?.cost ?? 0), 0);
 
             found.push({
                 agent,
                 id,
-                model: meta.model,
+                user: meta.user ?? "anonymous",
+                backend: meta.backend ?? null,
+                engine: meta.engine ?? meta.model ?? null,
                 device: meta.device,
                 startedAt: meta.startedAt,
+                lastAt: last?.at,
+                durationMs: started && ended ? ended - started : null,
                 steps: traces.length,
                 turns: episodes.length,
-                lastAt: last?.at,
+                feedback: tally,
+                verdict: tally.bad > 0 ? "bad" : tally.good > 0 ? "good" : votes.length ? "normal" : "unrated",
+                cost: +spend.toFixed(4),
             });
         }
     }
@@ -70,6 +87,7 @@ export async function session(request: Request, response: Response) {
         meta: JSON.parse(await readFile(path.join(dir, "session.json"), "utf8").catch(() => "{}")),
         traces: await lines(path.join(dir, "trace.jsonl")),
         episodes: await lines(path.join(dir, "episodes.jsonl")),
+        feedback: await lines(path.join(dir, "feedback.jsonl")),
     });
 }
 

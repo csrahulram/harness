@@ -1,9 +1,11 @@
 // Streams a turn to the browser as server sent events
 import type { Request, Response } from "express";
-import agent from "../../agents/default/main.js";
+import Roster from "../../modules/Roster.js";
+import { current } from "./auth.js";
 
 async function stream(request: Request, response: Response) {
     const prompt = String(request.body.prompt ?? "").trim();
+    const agent = Roster.forUser(current(request)?.username ?? "anonymous");
 
     if (!prompt) {
         response.status(400).json({ error: "Prompt is empty" });
@@ -24,6 +26,8 @@ async function stream(request: Request, response: Response) {
         send({
             done: true,
             answer,
+            agent: agent.name,
+            user: agent.user,
             session: agent.session,
             turns: agent.history().length,
             tokens: last?.data.tokens,

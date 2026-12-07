@@ -23,6 +23,10 @@ class DefaultAgent extends Agent {
 
         return answer;
     }
+
+    spawn() {
+        return new DefaultAgent();
+    }
 }
 
 export default new DefaultAgent();
