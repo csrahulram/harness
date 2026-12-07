@@ -7,6 +7,7 @@
   "type": "module",
   "main": "dist/init.js",
   "scripts": {
+    "init": "node scripts/init.mjs",
     "dev": "docker compose up --build dev",
     "dev:local": "tsx watch --include \"src/**/*.ts\" src/init.ts",
     "build": "docker compose build",

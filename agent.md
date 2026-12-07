@@ -92,6 +92,18 @@ and no onnx export.
    wired by hand or an external backend
 6. Device should become per role, not global, tiny classifiers may be faster on cpu
 
+## 🚀 Fresh machine
+
+`npm run init` does the whole bootstrap: checks node, docker, the nvidia runtime
+and ollama, creates the gitignored state (`.env` from `.env.example`, `models/`,
+`workspace/sessions/`, `workspace/memory/`), runs `npm ci`, pulls the ollama
+model, builds the image that matches the hardware and starts it. Flags:
+`--no-run`, `--no-model`. No gpu falls back to the cpu image, no ollama falls
+back to the local onnx backend.
+
+It uses node builtins only, it has to run before `npm ci` exists. Node, Docker
+Desktop and ollama still have to be installed by hand.
+
 ## 🐳 Docker
 
 Execution runs in docker, data stays on the host through volume mounts
