@@ -6,6 +6,17 @@ const output = document.getElementById('output');
 const thread = document.getElementById('thread');
 const clear = document.getElementById('clear');
 
+function thinkingBlock(node) {
+    const box = document.createElement('details');
+    box.className = 'thinking';
+    const title = document.createElement('summary');
+    title.textContent = 'thinking';
+    const body = document.createElement('pre');
+    box.append(title, body);
+    node.before(box);
+    return body;
+}
+
 function bubble(role, text) {
     const node = document.createElement('div');
     node.className = `bubble ${role}`;
@@ -43,20 +54,68 @@ form.addEventListener('submit', async (event) => {
     Face.set('thinking');
 
     try {
-        const response = await fetch(url + '/api/generate', {
+        const response = await fetch(url + '/api/stream', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ prompt: text })
         });
 
-        const data = await response.json();
-
         if (!response.ok) {
             Face.set('confused');
+            const data = await response.json().catch(() => ({}));
             bubble('error', data.error ?? `Request failed with ${response.status}`);
         } else {
             const node = bubble('agent', '');
-            await Face.speak(data.text ?? JSON.stringify(data), value => node.textContent = value);
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            let answer = '';
+            let thought = '';
+            let thinkingNode = null;
+
+            Face.open();
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                buffer += decoder.decode(value, { stream: true });
+                const parts = buffer.split('\n\n');
+                buffer = parts.pop() ?? '';
+
+                for (const part of parts) {
+                    const line = part.replace(/^data: /, '').trim();
+                    if (!line) continue;
+                    const event = JSON.parse(line);
+
+                    if (event.content) {
+                        answer += event.content;
+                        node.textContent = answer;
+                        Face.feed(event.content);
+                        node.scrollIntoView({ block: 'end' });
+                    }
+
+                    if (event.thinking) {
+                        thought += event.thinking;
+                        if (!thinkingNode) thinkingNode = thinkingBlock(node);
+                        thinkingNode.textContent = thought;
+                        Face.set('thinking');
+                    }
+
+                    if (event.error) {
+                        Face.set('confused');
+                        bubble('error', event.error);
+                    }
+
+                    if (event.done) {
+                        output.textContent = event.tokensPerSecond
+                            ? `${event.tokens} tokens · ${event.tokensPerSecond} tok/s`
+                            : '';
+                    }
+                }
+            }
+
+            Face.close();
         }
     } catch (error) {
         Face.set('confused');

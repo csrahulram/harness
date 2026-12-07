@@ -142,6 +142,36 @@ real holes and the pupils sit between glass and rim.
 listening, thinking, talking, happy, confused. Pupil travel is measured from the
 lens bounding boxes at runtime.
 
+## 🧠 Backends
+
+`ask(messages, onToken?)` is the seam. `AGENT_BACKEND=local` runs transformers.js
+on onnx, `ollama` talks http to the host daemon. Both report the same telemetry,
+so they compare on identical prompts.
+
+| path | model | tok/s |
+| ---- | ----- | ----- |
+| local, cuda in docker | Qwen3-0.6B onnx | 77.1 |
+| ollama | qwen3:8b gguf | 78.8 |
+
+Thirteen times the parameters at the same speed, and turns are about 1s because
+ollama reuses the prefix cache instead of re-encoding the history.
+
+Ollama runs on the host, no container needed; the app reaches it through
+`host.docker.internal` with `extra_hosts: host-gateway`. Env: `OLLAMA_URL`,
+`OLLAMA_MODEL`, `AGENT_THINK` (false skips reasoning, "say hello" costs 9 tokens
+instead of 174).
+
+## 📡 Streaming
+
+`POST /api/stream` sends server sent events. Ollama streams `message.thinking`
+and `message.content` as separate channels, so the ui fills a collapsible
+thinking panel while the face holds its thinking face, then streams the answer
+while the jaw moves on real tokens. The face exposes `open()`, `feed(chunk)` and
+`close()`; `speak()` remains as the non streaming fallback. The local backend
+accepts the same callback and emits one chunk at the end.
+
+Counting to three cost 113 tokens, 100 of them reasoning.
+
 ## 💬 Chat and viewer
 
 Chat on 5000 keeps a running conversation: the agent feeds `history()` into

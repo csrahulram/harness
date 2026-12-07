@@ -6,7 +6,13 @@ services:
     command: npm run dev:container
     environment:
       AGENT_DEVICE: ${AGENT_DEVICE:-cpu}
+      AGENT_BACKEND: ${AGENT_BACKEND:-local}
+      AGENT_THINK: ${AGENT_THINK:-true}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
       LOCAL_MODEL_PATH: ./models
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${CHAT_PORT:-5000}:5000"
       - "${DASHBOARD_PORT:-5100}:5100"
@@ -24,7 +30,13 @@ services:
       target: app
     environment:
       AGENT_DEVICE: ${AGENT_DEVICE:-cpu}
+      AGENT_BACKEND: ${AGENT_BACKEND:-local}
+      AGENT_THINK: ${AGENT_THINK:-true}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
       LOCAL_MODEL_PATH: ./models
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${CHAT_PORT:-5000}:5000"
       - "${DASHBOARD_PORT:-5100}:5100"
@@ -44,7 +56,13 @@ services:
     environment:
       AGENT_DEVICE: ${AGENT_DEVICE:-cuda}
       AGENT_DTYPE: ${AGENT_DTYPE:-q4f16}
+      AGENT_BACKEND: ${AGENT_BACKEND:-local}
+      AGENT_THINK: ${AGENT_THINK:-true}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
       LOCAL_MODEL_PATH: ./models
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${CHAT_PORT:-5000}:5000"
       - "${DASHBOARD_PORT:-5100}:5100"

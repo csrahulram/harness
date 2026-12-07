@@ -115,6 +115,33 @@ function set(next) {
     Object.assign(want, MOODS[next]);
 }
 
+function jawFor(letter) {
+    if (letter === ' ' || letter === '\n') return { open: .55, wide: 1 };
+    if (WIDE.includes(letter)) return { open: 1.05 + Math.random() * .12, wide: 1.06 };
+    if (ROUND.includes(letter)) return { open: .95, wide: .82 };
+    if ('iyIY'.includes(letter)) return { open: .7, wide: 1.08 };
+    return { open: .68 + Math.random() * .16, wide: .97 };
+}
+
+function open() {
+    speaking = true;
+    set('talking');
+}
+
+function feed(chunk) {
+    if (!chunk) return;
+    const letter = chunk[chunk.length - 1];
+    const shape = jawFor(letter);
+    want.open = shape.open;
+    want.wide = shape.wide;
+}
+
+function close() {
+    speaking = false;
+    set('happy');
+    setTimeout(() => mood === 'happy' && set('idle'), 1600);
+}
+
 async function speak(text, write) {
     speaking = true;
     set('talking');
@@ -146,4 +173,4 @@ requestAnimationFrame(frame);
 blink();
 saccade();
 
-window.Face = { set, speak };
+window.Face = { set, speak, open, feed, close };

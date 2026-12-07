@@ -5,6 +5,10 @@ import modelLoader from "../modules/ModelLoader.js";
 
 export type Message = { role: "system" | "user" | "assistant"; content: string };
 
+export type Chunk = { content?: string; thinking?: string };
+
+export type OnToken = (chunk: Chunk) => void;
+
 export type Mcp = { name: string; url: string };
 
 export type Skill = {
@@ -39,9 +43,15 @@ const LONG_TERM = "./workspace/memory/long-term.jsonl";
 export abstract class Agent {
     abstract name: string;
 
+    backend = process.env.AGENT_BACKEND ?? "local";
+
     model = "onnx-community/Qwen3-0.6B-ONNX";
     dtype = process.env.AGENT_DTYPE ?? "q4f16";
     device = process.env.AGENT_DEVICE ?? "webgpu";
+
+    ollamaUrl = process.env.OLLAMA_URL ?? "http://127.0.0.1:11434";
+    ollamaModel = process.env.OLLAMA_MODEL ?? "qwen3:8b";
+    thinks = process.env.AGENT_THINK !== "false";
 
     system = "";
     maxTokens = 256;
@@ -187,7 +197,13 @@ export abstract class Agent {
         }
     }
 
+    get engine() {
+        return this.backend === "ollama" ? this.ollamaModel : this.model;
+    }
+
     async load() {
+        if (this.backend === "ollama") return null;
+
         if (!this.generator) {
             const started = Date.now();
             await this.trace("model.load.start", { model: this.model, dtype: this.dtype, device: this.device });
@@ -195,6 +211,75 @@ export abstract class Agent {
             await this.trace("model.load.done", { durationMs: Date.now() - started });
         }
         return this.generator;
+    }
+
+    private async callOllama(history: Message[], onToken?: OnToken) {
+        const response = await fetch(`${this.ollamaUrl}/api/chat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                model: this.ollamaModel,
+                messages: history,
+                stream: Boolean(onToken),
+                think: this.thinks,
+                options: { num_predict: this.maxTokens },
+            }),
+        });
+
+        if (!response.ok) throw new Error(`Ollama ${response.status}: ${await response.text()}`);
+
+        const shape = (data: any, content: string, thinking: string) => {
+            const seconds = (data.eval_duration ?? 0) / 1e9;
+            return {
+                raw: `${thinking ? `<think>${thinking}</think>` : ""}${content}`.trim(),
+                tokens: data.eval_count ?? null,
+                tokensPerSecond: seconds ? +((data.eval_count ?? 0) / seconds).toFixed(2) : null,
+                promptTokens: data.prompt_eval_count ?? null,
+            };
+        };
+
+        if (!onToken) {
+            const data: any = await response.json();
+            return shape(data, data.message?.content ?? "", data.message?.thinking ?? "");
+        }
+
+        const reader = response.body!.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let content = "";
+        let thinking = "";
+        let last: any = {};
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+            const parts = buffer.split("\n");
+            buffer = parts.pop() ?? "";
+
+            for (const part of parts) {
+                if (!part.trim()) continue;
+                const data = JSON.parse(part);
+                last = data;
+
+                const piece = data.message?.content ?? "";
+                const thought = data.message?.thinking ?? "";
+
+                if (piece) { content += piece; onToken({ content: piece }); }
+                if (thought) { thinking += thought; onToken({ thinking: thought }); }
+            }
+        }
+
+        return shape(last, content, thinking);
+    }
+
+    private async callLocal(history: Message[], onToken?: OnToken) {
+        const generator = await this.load();
+        const output = await generator(history, { max_new_tokens: this.maxTokens });
+        const raw = output[0].generated_text.at(-1).content.trim();
+        if (onToken) onToken({ content: this.split(raw).answer });
+        return { raw, tokens: this.count(generator, raw), tokensPerSecond: null, promptTokens: null };
     }
 
     private split(text: string) {
@@ -210,29 +295,35 @@ export abstract class Agent {
         }
     }
 
-    async ask(messages: Message[]) {
-        const generator = await this.load();
-        const history = this.system ? [{ role: "system", content: this.system }, ...messages] : messages;
+    async ask(messages: Message[], onToken?: OnToken) {
+        const history: Message[] = this.system
+            ? [{ role: "system", content: this.system }, ...messages]
+            : messages;
 
-        await this.trace("model.call.start", { messages: history.length, maxTokens: this.maxTokens });
+        await this.trace("model.call.start", { backend: this.backend, engine: this.engine, messages: history.length, maxTokens: this.maxTokens, streaming: Boolean(onToken) });
+
         const started = Date.now();
-        const output = await generator(history, { max_new_tokens: this.maxTokens });
+        const result = this.backend === "ollama"
+            ? await this.callOllama(history, onToken)
+            : await this.callLocal(history, onToken);
         const durationMs = Date.now() - started;
 
-        const raw = output[0].generated_text.at(-1).content.trim();
-        const { thinking, answer } = this.split(raw);
-        const tokens = this.count(generator, raw);
+        const { thinking, answer } = this.split(result.raw);
+        const tokens = result.tokens;
 
         await this.trace("model.call.done", {
+            backend: this.backend,
+            engine: this.engine,
             durationMs,
             tokens,
-            tokensPerSecond: tokens ? +(tokens / (durationMs / 1000)).toFixed(2) : null,
+            promptTokens: result.promptTokens,
+            tokensPerSecond: result.tokensPerSecond ?? (tokens ? +(tokens / (durationMs / 1000)).toFixed(2) : null),
             thinking,
             answer,
         });
 
-        return { answer, thinking, raw, durationMs, tokens };
+        return { answer, thinking, raw: result.raw, durationMs, tokens };
     }
 
-    abstract run(prompt: string): Promise<string>;
+    abstract run(prompt: string, onToken?: OnToken): Promise<string>;
 }

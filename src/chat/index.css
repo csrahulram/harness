@@ -172,3 +172,28 @@ button:disabled {
     background: #e4e4e7;
     color: #18181b;
 }
+
+.thinking {
+    align-self: flex-start;
+    max-width: 85%;
+    font-size: 13px;
+    color: #a1a1aa;
+}
+
+.thinking summary {
+    cursor: pointer;
+}
+
+.thinking pre {
+    margin: 6px 0 0;
+    padding: 10px;
+    border-radius: 8px;
+    background: #f4f4f5;
+    white-space: pre-wrap;
+    font-size: 12px;
+}
+
+#output {
+    color: #a1a1aa;
+    font-size: 12px;
+}
