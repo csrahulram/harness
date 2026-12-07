@@ -12,9 +12,9 @@ async function init() {
     // const result = await textGenerator('Generate a small greeting text', { max_new_tokens: 20 });
     // console.log(result[0]?.generated_text);
 
-    const apiServer = CreateServer('./src/api', 3200, api);
-    const chatServer = CreateServer('./src/chat', 3000);
-    const dashbordServer = CreateServer('./src/dashboard', 3100);
+    const apiServer = CreateServer('./src/api', 5200, api);
+    const chatServer = CreateServer('./src/chat', 5000);
+    const dashbordServer = CreateServer('./src/dashboard', 5100);
 
     const broadcast = CreateSocket(dashbordServer, HandleCommand)
 }

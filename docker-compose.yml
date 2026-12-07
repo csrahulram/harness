@@ -8,9 +8,9 @@ services:
       AGENT_DEVICE: ${AGENT_DEVICE:-cpu}
       LOCAL_MODEL_PATH: ./models
     ports:
-      - "${CHAT_PORT:-3000}:3000"
-      - "${DASHBOARD_PORT:-3100}:3100"
-      - "${API_PORT:-3200}:3200"
+      - "${CHAT_PORT:-5000}:5000"
+      - "${DASHBOARD_PORT:-5100}:5100"
+      - "${API_PORT:-5200}:5200"
     volumes:
       - ./src:/app/src
       - ./models:/app/models
@@ -26,9 +26,9 @@ services:
       AGENT_DEVICE: ${AGENT_DEVICE:-cpu}
       LOCAL_MODEL_PATH: ./models
     ports:
-      - "${CHAT_PORT:-3000}:3000"
-      - "${DASHBOARD_PORT:-3100}:3100"
-      - "${API_PORT:-3200}:3200"
+      - "${CHAT_PORT:-5000}:5000"
+      - "${DASHBOARD_PORT:-5100}:5100"
+      - "${API_PORT:-5200}:5200"
     volumes:
       - ./models:/app/models
       - ./workspace:/app/workspace
@@ -46,9 +46,9 @@ services:
       AGENT_DTYPE: ${AGENT_DTYPE:-q4f16}
       LOCAL_MODEL_PATH: ./models
     ports:
-      - "${CHAT_PORT:-3000}:3000"
-      - "${DASHBOARD_PORT:-3100}:3100"
-      - "${API_PORT:-3200}:3200"
+      - "${CHAT_PORT:-5000}:5000"
+      - "${DASHBOARD_PORT:-5100}:5100"
+      - "${API_PORT:-5200}:5200"
     volumes:
       - ./src:/app/src
       - ./models:/app/models

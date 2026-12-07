@@ -26,7 +26,7 @@ export type Episode = {
     session: string;
     prompt: string;
     answer: string;
-    thinking?: string;
+    thinking?: string | undefined;
     skills: string[];
     durationMs: number;
 };

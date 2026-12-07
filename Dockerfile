@@ -7,7 +7,7 @@ RUN npm ci
 
 FROM base AS dev
 COPY . .
-EXPOSE 3000 3100 3200
+EXPOSE 5000 5100 5200
 CMD ["npm", "run", "dev:container"]
 
 FROM base AS compile
@@ -22,5 +22,5 @@ RUN npm ci --omit=dev
 COPY --from=compile /app/dist ./dist
 COPY src/chat ./src/chat
 COPY src/dashboard ./src/dashboard
-EXPOSE 3000 3100 3200
+EXPOSE 5000 5100 5200
 CMD ["node", "dist/init.js"]

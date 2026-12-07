@@ -73,9 +73,13 @@ and no onnx export.
 
 ## 🚧 Open items
 
-1. `maxTokens` is 256. A real answer used 223 of them with thinking on, so the
-   think block nearly starves the answer. 1024 is a saner floor
+1. Conversation state lives on the single shared agent instance, so every tab
+   talks to the same conversation and Clear wipes it for all. Key history by
+   session id to fix
 2. `recall()` is keyword overlap, not semantic. Swap in all-MiniLM-L6-v2 later
+9. Nothing calls `remember()` yet, long term memory stays empty
+10. No streaming. The face fakes talking with a typewriter; ollama would give
+    real token by token output
 3. `skills/image/main.ts` is unverified. Four assumptions to check once weights
    land: onnx input/output names, timestep dtype (int64 vs float32), whether raw
    ort-node accepts the webgpu execution provider, and the sigma value for turbo
@@ -103,8 +107,10 @@ Execution runs in docker, data stays on the host through volume mounts
 | `npm run deploy` | production image, detached |
 | `npm run backup` / `restore` | host state to and from `backups/<stamp>/` |
 
-Host ports are overridable: `CHAT_PORT`, `DASHBOARD_PORT`, `API_PORT`. Port 3200
-often clashes with another project on this machine.
+Ports are the 5000 family: chat 5000, dashboard 5100, api 5200, set in
+`src/init.ts` and mapped one to one. Overridable with `CHAT_PORT`,
+`DASHBOARD_PORT`, `API_PORT`. Both front ends read the api port from a
+`<meta name="api-port">` tag.
 
 `tsx watch` cannot see host edits inside a container, windows to linux bind
 mounts deliver no inotify events, so the container runs `nodemon --legacy-watch`
@@ -135,6 +141,18 @@ real holes and the pupils sit between glass and rim.
 `face.js` exposes `Face.set(mood)` and `Face.speak(text, write)`. Moods: idle,
 listening, thinking, talking, happy, confused. Pupil travel is measured from the
 lens bounding boxes at runtime.
+
+## 💬 Chat and viewer
+
+Chat on 5000 keeps a running conversation: the agent feeds `history()` into
+`ask()` and records every turn as an episode. `DELETE /api/history` clears it.
+
+The dashboard on 5100 browses what is on disk, there is no database. It reads
+`/api/sessions`, `/api/session?agent=&id=`, `/api/memory` and refreshes every
+four seconds: sessions in the sidebar, turns as cards, and the full trace with
+elapsed time, tokens, tokens per second and collapsible thinking blocks.
+
+First turn carries the model load, about 10s, later turns about 2s.
 
 ## 📌 Conventions
 

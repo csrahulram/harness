@@ -132,3 +132,43 @@ button:disabled {
 #jaw {
     transform-origin: center top;
 }
+
+#thread {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 42vh;
+    overflow-y: auto;
+}
+
+.bubble {
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 15px;
+    white-space: pre-wrap;
+    max-width: 85%;
+}
+
+.bubble.user {
+    align-self: flex-end;
+    background: #18181b;
+    color: #fff;
+}
+
+.bubble.agent {
+    align-self: flex-start;
+    background: #fff;
+    border: 1px solid #e4e4e7;
+}
+
+.bubble.error {
+    align-self: flex-start;
+    background: #fef2f2;
+    color: #b91c1c;
+}
+
+#clear {
+    background: #e4e4e7;
+    color: #18181b;
+}

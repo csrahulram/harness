@@ -14,5 +14,5 @@ RUN npm ci \
 
 FROM base AS dev
 COPY . .
-EXPOSE 3000 3100 3200
+EXPOSE 5000 5100 5200
 CMD ["npm", "run", "dev:container"]

@@ -12,7 +12,7 @@ async function generate(request: Request, response: Response) {
 
     try {
         const text = await agent.run(prompt);
-        response.json({ text, agent: agent.name });
+        response.json({ text, agent: agent.name, session: agent.session, turns: agent.history().length });
     } catch (error) {
         response.status(500).json({ error: String(error) });
     }

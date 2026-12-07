@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Harness</title>
+    <meta name="api-port" content="5200">
     <link rel="stylesheet" href="index.css">
 </head>
 
@@ -65,8 +66,10 @@
         <form id="prompt-form">
             <input id="prompt" type="text" placeholder="Ask something" autocomplete="off" autofocus>
             <button type="submit">Enter</button>
+            <button type="button" id="clear" title="Clear conversation">Clear</button>
         </form>
 
+        <div id="thread"></div>
         <pre id="output"></pre>
     </main>
 
