@@ -42,7 +42,15 @@ async function run(work: Work): Promise<Gate[]> {
         detail: touched.length ? `tried to edit ${touched.join(", ")}` : "no guarded path touched",
     });
 
-    const ignored = GUARDED.filter(guard => !guard.endsWith("/") && existsSync(path.join(work.dir, guard)));
+    // A guarded file that git tracks is simply checked out, which is fine.
+    // The danger is one git cannot see: a planted .env is invisible to every
+    // diff based check above, so existence plus untracked is the violation.
+    const untracked = (file: string) =>
+        !shell("git", ["ls-files", "--error-unmatch", file], work.dir).ok;
+
+    const ignored = GUARDED.filter(
+        guard => !guard.endsWith("/") && existsSync(path.join(work.dir, guard)) && untracked(guard),
+    );
     gates.push({
         name: "ignored guards",
         ok: ignored.length === 0,

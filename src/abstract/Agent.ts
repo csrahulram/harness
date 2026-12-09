@@ -3,14 +3,41 @@ import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import modelLoader from "../modules/ModelLoader.js";
+import Guard from "../modules/Guard.js";
+import { McpClient } from "../mcp/client.js";
+import { describe as describeTool } from "./Tool.js";
+import type { Tool, ToolContext, ToolResult } from "./Tool.js";
 
-export type Message = { role: "system" | "user" | "assistant"; content: string };
+export type ToolCall = { function: { name: string; arguments: Record<string, any> } };
+
+export type Message = {
+    role: "system" | "user" | "assistant" | "tool";
+    content: string;
+    tool_name?: string;
+    tool_calls?: ToolCall[];
+};
 
 export type Chunk = { content?: string; thinking?: string };
 
 export type OnToken = (chunk: Chunk) => void;
 
-export type Mcp = { name: string; url: string };
+// What a call to any provider must give back
+export type Answer = {
+    raw: string;
+    tokens?: number | null;
+    promptTokens?: number | null;
+    tokensPerSecond?: number | null;
+    cost?: number | null;
+    toolCalls?: ToolCall[];
+};
+
+// A provider is a name for the model it runs and a way to call it
+export type ProviderEntry = {
+    engine: () => string;
+    call: (history: Message[], onToken?: OnToken, tools?: Tool[]) => Promise<Answer>;
+};
+
+export type Mcp = { name: string; command: string; args?: string[]; env?: Record<string, string>; cwd?: string };
 
 export type Skill = {
     name: string;
@@ -44,7 +71,7 @@ const LONG_TERM = "./workspace/memory/long-term.jsonl";
 export abstract class Agent {
     abstract name: string;
 
-    backend = process.env.AGENT_BACKEND ?? "local";
+    provider = process.env.AGENT_PROVIDER ?? process.env.AGENT_BACKEND ?? "local";
 
     model = "onnx-community/Qwen3-0.6B-ONNX";
     dtype = process.env.AGENT_DTYPE ?? "q4f16";
@@ -54,16 +81,26 @@ export abstract class Agent {
     ollamaModel = process.env.OLLAMA_MODEL ?? "qwen3:8b";
     thinks = process.env.AGENT_THINK !== "false";
 
-    claudeBin = process.env.CLAUDE_BIN ?? "claude";
-    claudeModel = process.env.CLAUDE_MODEL ?? "";
-    claudeTools = process.env.CLAUDE_TOOLS ?? "";
+    // Any coding-agent CLI that takes a prompt on stdin and answers with json
+    cliBin = process.env.AGENT_CLI_BIN ?? process.env.CLAUDE_BIN ?? "claude";
+    cliModel = process.env.AGENT_CLI_MODEL ?? process.env.CLAUDE_MODEL ?? "";
+    cliTools = process.env.AGENT_CLI_TOOLS ?? process.env.CLAUDE_TOOLS ?? "";
     cwd = process.cwd();
+
+    // Screening is on for every agent. Turn it off per agent, or with AGENT_GUARD=false.
+    guard = process.env.AGENT_GUARD !== "false";
+    refusal = "That asks me to set aside my instructions, so I will not act on it. Ask me the thing itself and I will help.";
 
     system = "";
     maxTokens = 256;
 
     mcp: Mcp[] = [];
+    private clients = new Map<string, McpClient>();
     skills: Skill[] = [];
+    tools: Tool[] = [];
+    maxToolRounds = 3;
+    // Set per request so a tool knows who it is acting for
+    signedIn = false;
 
     user = "anonymous";
     about = "";
@@ -75,7 +112,7 @@ export abstract class Agent {
     private traces: Trace[] = [];
     private seq = 0;
     private startedAt = Date.now();
-    private ready?: Promise<void>;
+    private ready?: Promise<void> | undefined;
 
     get sessionPath() {
         return path.resolve(SESSIONS, this.name, this.session);
@@ -87,7 +124,7 @@ export abstract class Agent {
                 await mkdir(this.sessionPath, { recursive: true });
                 await writeFile(
                     path.join(this.sessionPath, "session.json"),
-                    JSON.stringify({ agent: this.name, user: this.user, session: this.session, backend: this.backend, engine: this.engine, model: this.model, dtype: this.dtype, device: this.device, startedAt: new Date(this.startedAt).toISOString() }, null, 2),
+                    JSON.stringify({ agent: this.name, user: this.user, session: this.session, provider: this.provider, engine: this.engine, model: this.model, dtype: this.dtype, device: this.device, startedAt: new Date(this.startedAt).toISOString() }, null, 2),
                 );
             })();
         }
@@ -98,7 +135,20 @@ export abstract class Agent {
         const entry: Trace = { seq: this.seq++, at: new Date().toISOString(), sinceStartMs: Date.now() - this.startedAt, type, data };
         this.traces.push(entry);
         await this.open();
-        await appendFile(path.join(this.sessionPath, "trace.jsonl"), JSON.stringify(entry) + "\n");
+
+        const line = JSON.stringify(entry) + "\n";
+        const file = path.join(this.sessionPath, "trace.jsonl");
+
+        try {
+            await appendFile(file, line);
+        } catch (error) {
+            // The session folder can be moved or cleaned out under a live agent
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            this.ready = undefined;
+            await this.open();
+            await appendFile(file, line);
+        }
+
         return entry;
     }
 
@@ -108,6 +158,36 @@ export abstract class Agent {
 
     connect(...servers: Mcp[]) {
         this.mcp.push(...servers);
+        for (const server of servers) this.clients.set(server.name, new McpClient(server));
+        return this;
+    }
+
+    // Starts every connected server and turns what it offers into tools the
+    // model can call. A server that will not start is reported and skipped,
+    // so one bad entry never takes the agent down with it.
+    async online() {
+        for (const [name, client] of this.clients) {
+            if (client.live) continue;
+
+            try {
+                await client.start();
+                await this.trace("mcp.ready", { server: name, tools: client.tools.map(tool => tool.name) });
+
+                for (const remote of client.tools) {
+                    if (this.tool(remote.name)) continue;
+
+                    this.tools.push({
+                        name: remote.name,
+                        description: remote.description ?? `${remote.name}, from the ${name} server`,
+                        parameters: (remote.inputSchema as any) ?? { type: "object", properties: {} },
+                        run: async args => ({ text: await client.call(remote.name, args) }),
+                    });
+                }
+            } catch (error) {
+                await this.trace("mcp.failed", { server: name, error: String(error).slice(0, 300) });
+            }
+        }
+
         return this;
     }
 
@@ -120,6 +200,42 @@ export abstract class Agent {
         return this.skills.find(skill => skill.name === name);
     }
 
+    tool(name: string) {
+        return this.tools.find(entry => entry.name === name);
+    }
+
+    get toolContext(): ToolContext {
+        return { user: this.user, signedIn: this.signedIn, agent: this.name, session: this.session };
+    }
+
+    // Runs one call the model asked for. Never throws into the loop: a
+    // failed tool comes back as text the model can read and recover from.
+    async callTool(name: string, args: Record<string, any>): Promise<ToolResult> {
+        const tool = this.tool(name);
+        const started = Date.now();
+        await this.trace("tool.start", { tool: name, args });
+
+        if (!tool) {
+            await this.trace("tool.failed", { tool: name, error: "unknown tool" });
+            return { text: `There is no tool called ${name}.` };
+        }
+
+        try {
+            const result = await tool.run(args ?? {}, this.toolContext);
+            const screening = this.guard ? Guard.screen(result.text) : null;
+
+            if (screening && screening.verdict !== "allow") {
+                await this.trace("guard.tool", { tool: name, verdict: screening.verdict, risk: screening.risk, hits: screening.hits });
+            }
+
+            await this.trace("tool.done", { tool: name, durationMs: Date.now() - started, text: result.text, client: result.client ?? null });
+            return result;
+        } catch (error) {
+            await this.trace("tool.failed", { tool: name, durationMs: Date.now() - started, error: String(error) });
+            return { text: `The ${name} tool failed: ${String(error).slice(0, 200)}` };
+        }
+    }
+
     async use(name: string, input: string) {
         const skill = this.skill(name);
         if (!skill) throw new Error(`Unknown skill: ${name}`);
@@ -129,8 +245,16 @@ export abstract class Agent {
 
         try {
             const output = await skill.run(input);
+            const screening = this.guard ? Guard.screen(String(output)) : null;
+
+            if (screening && screening.verdict !== "allow") {
+                await this.trace("guard.skill", { skill: name, verdict: screening.verdict, risk: screening.risk, hits: screening.hits });
+            }
+
             await this.trace("skill.done", { skill: name, durationMs: Date.now() - started, output });
-            return output;
+
+            // A skill reaches the outside world, so its answer is never trusted
+            return this.guard ? Guard.fence(`skill:${name}`, String(output)) : output;
         } catch (error) {
             await this.trace("skill.failed", { skill: name, durationMs: Date.now() - started, error: String(error) });
             throw error;
@@ -205,23 +329,47 @@ export abstract class Agent {
         }
     }
 
-    get engine() {
-        if (this.backend === "ollama") return this.ollamaModel;
-        if (this.backend === "claude") return this.claudeModel || "claude-code";
-        return this.model;
+    // One entry per provider. Subclasses add their own with register().
+    protected providers: Record<string, ProviderEntry> = {
+        local: { engine: () => this.model, call: (history, onToken) => this.callLocal(history, onToken) },
+        ollama: { engine: () => this.ollamaModel, call: (history, onToken, tools) => this.callOllama(history, onToken, tools) },
+        cli: { engine: () => this.cliModel || this.cliBin, call: (history, onToken) => this.callCli(history, onToken) },
+    };
+
+    register(name: string, entry: ProviderEntry) {
+        this.providers[name] = entry;
+        return this;
     }
 
-    protected claude(prompt: string, options: { cwd?: string; tools?: string; timeoutMs?: number } = {}) {
+    // "claude" is the old name for the cli provider and still works
+    protected get chosen(): ProviderEntry {
+        const entry = this.providers[this.provider] ?? (this.provider === "claude" ? this.providers.cli : undefined);
+        if (!entry) throw new Error(`Unknown provider "${this.provider}". Known: ${Object.keys(this.providers).join(", ")}`);
+        return entry;
+    }
+
+    get engine() {
+        return this.chosen.engine();
+    }
+
+    // Override in a subclass to drive a different CLI
+    protected cliArgs(options: { tools?: string } = {}) {
         const args = ["-p", "--output-format", "json"];
-        if (this.claudeModel) args.push("--model", this.claudeModel);
+        if (this.cliModel) args.push("--model", this.cliModel);
         if (this.system) args.push("--append-system-prompt", this.system);
 
-        const tools = options.tools ?? this.claudeTools;
+        const tools = options.tools ?? this.cliTools;
         if (tools) args.push("--allowed-tools", tools);
         else args.push("--disallowed-tools", "Bash Edit Write Read Glob Grep WebFetch WebSearch Task");
 
+        return args;
+    }
+
+    protected cli(prompt: string, options: { cwd?: string; tools?: string; timeoutMs?: number } = {}) {
+        const args = this.cliArgs(options);
+
         return new Promise<any>((resolve, reject) => {
-            const child = spawn(this.claudeBin, args, {
+            const child = spawn(this.cliBin, args, {
                 cwd: options.cwd ?? this.cwd,
                 windowsHide: true,
             });
@@ -235,11 +383,11 @@ export abstract class Agent {
             child.on("error", reject);
             child.on("close", code => {
                 clearTimeout(timer);
-                if (code !== 0 && !out) return reject(new Error(`claude exited ${code}: ${err.slice(0, 400)}`));
+                if (code !== 0 && !out) return reject(new Error(`${this.cliBin} exited ${code}: ${err.slice(0, 400)}`));
                 try {
                     resolve(JSON.parse(out));
                 } catch {
-                    reject(new Error(`claude gave no json: ${out.slice(0, 300)}`));
+                    reject(new Error(`${this.cliBin} gave no json: ${out.slice(0, 300)}`));
                 }
             });
 
@@ -247,13 +395,13 @@ export abstract class Agent {
         });
     }
 
-    private async callClaude(history: Message[], onToken?: OnToken) {
+    private async callCli(history: Message[], onToken?: OnToken) {
         const prompt = history
             .filter(message => message.role !== "system")
             .map(message => `${message.role}: ${message.content}`)
             .join("\n\n");
 
-        const data = await this.claude(prompt);
+        const data = await this.cli(prompt);
 
         if (data.is_error) throw new Error(String(data.result).slice(0, 300));
 
@@ -273,7 +421,7 @@ export abstract class Agent {
     }
 
     async load() {
-        if (this.backend !== "local") return null;
+        if (this.provider !== "local") return null;
 
         if (!this.generator) {
             const started = Date.now();
@@ -284,7 +432,7 @@ export abstract class Agent {
         return this.generator;
     }
 
-    private async callOllama(history: Message[], onToken?: OnToken) {
+    private async callOllama(history: Message[], onToken?: OnToken, tools?: Tool[]) {
         const response = await fetch(`${this.ollamaUrl}/api/chat`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -294,6 +442,7 @@ export abstract class Agent {
                 stream: Boolean(onToken),
                 think: this.thinks,
                 options: { num_predict: this.maxTokens },
+                ...(tools?.length ? { tools: tools.map(describeTool) } : {}),
             }),
         });
 
@@ -311,7 +460,7 @@ export abstract class Agent {
 
         if (!onToken) {
             const data: any = await response.json();
-            return shape(data, data.message?.content ?? "", data.message?.thinking ?? "");
+            return { ...shape(data, data.message?.content ?? "", data.message?.thinking ?? ""), toolCalls: data.message?.tool_calls ?? [] };
         }
 
         const reader = response.body!.getReader();
@@ -320,6 +469,7 @@ export abstract class Agent {
         let content = "";
         let thinking = "";
         let last: any = {};
+        const calls: ToolCall[] = [];
 
         while (true) {
             const { done, value } = await reader.read();
@@ -339,10 +489,11 @@ export abstract class Agent {
 
                 if (piece) { content += piece; onToken({ content: piece }); }
                 if (thought) { thinking += thought; onToken({ thinking: thought }); }
+                if (data.message?.tool_calls?.length) calls.push(...data.message.tool_calls);
             }
         }
 
-        return shape(last, content, thinking);
+        return { ...shape(last, content, thinking), toolCalls: calls };
     }
 
     private async callLocal(history: Message[], onToken?: OnToken) {
@@ -367,24 +518,73 @@ export abstract class Agent {
     }
 
     async ask(messages: Message[], onToken?: OnToken) {
-        const preamble = [this.system, this.about].filter(Boolean).join(" ");
+        const spoken = [...messages].reverse().find(message => message.role === "user")?.content ?? "";
+        const screening = this.guard ? Guard.screen(spoken) : { risk: 0, verdict: "allow" as const, hits: [] };
+
+        if (screening.verdict !== "allow") {
+            await this.trace("guard.input", { verdict: screening.verdict, risk: screening.risk, hits: screening.hits });
+        }
+
+        if (this.guard && screening.verdict === "block") {
+            const refusal = this.refusal;
+            if (onToken) onToken({ content: refusal });
+            return { answer: refusal, thinking: undefined, raw: refusal, durationMs: 0, tokens: null, blocked: true };
+        }
+
+        // The standing order goes last so it is the nearest thing to the turn
+        const preamble = [this.system, Guard.sanitise(this.about), this.guard ? Guard.STANDING : ""]
+            .filter(Boolean)
+            .join(" ");
+
         const history: Message[] = preamble
             ? [{ role: "system", content: preamble }, ...messages]
             : messages;
 
-        await this.trace("model.call.start", { backend: this.backend, engine: this.engine, messages: history.length, maxTokens: this.maxTokens, streaming: Boolean(onToken) });
+        await this.trace("model.call.start", {
+            provider: this.provider,
+            engine: this.engine,
+            messages: history.length,
+            maxTokens: this.maxTokens,
+            streaming: Boolean(onToken),
+            context: history,
+        });
 
         const started = Date.now();
-        const result = this.backend === "ollama" ? await this.callOllama(history, onToken)
-            : this.backend === "claude" ? await this.callClaude(history, onToken)
-            : await this.callLocal(history, onToken);
+
+        // The model may answer, or may ask for tools and then answer.
+        const directives: Array<Record<string, unknown>> = [];
+        const alreadyRun = new Set<string>();
+        let result = await this.chosen.call(history, onToken, this.tools);
+
+        for (let round = 0; round < this.maxToolRounds && result.toolCalls?.length; round++) {
+            history.push({ role: "assistant", content: result.raw ?? "", tool_calls: result.toolCalls });
+
+            for (const call of result.toolCalls) {
+                // A model that keeps asking for the same call is looping, not working
+                const signature = `${call.function.name}:${JSON.stringify(call.function.arguments ?? {})}`;
+
+                if (alreadyRun.has(signature)) {
+                    await this.trace("tool.repeat", { tool: call.function.name, args: call.function.arguments });
+                    history.push({ role: "tool", tool_name: call.function.name, content: "You already called this and it worked. Tell the person what happened; do not call it again." });
+                    continue;
+                }
+
+                alreadyRun.add(signature);
+                const outcome = await this.callTool(call.function.name, call.function.arguments);
+                if (outcome.client) directives.push(outcome.client);
+                history.push({ role: "tool", tool_name: call.function.name, content: outcome.text });
+            }
+
+            result = await this.chosen.call(history, onToken, this.tools);
+        }
+
         const durationMs = Date.now() - started;
 
         const { thinking, answer } = this.split(result.raw);
         const tokens = result.tokens;
 
         await this.trace("model.call.done", {
-            backend: this.backend,
+            provider: this.provider,
             engine: this.engine,
             durationMs,
             tokens,
@@ -395,7 +595,14 @@ export abstract class Agent {
             answer,
         });
 
-        return { answer, thinking, raw: result.raw, durationMs, tokens };
+        // Last line of defence: did the preamble come back out in the answer?
+        if (this.guard && preamble && Guard.leaked(answer, preamble)) {
+            await this.trace("guard.output", { verdict: "block", reason: "system prompt echoed" });
+            const refusal = this.refusal;
+            return { answer: refusal, thinking, raw: refusal, durationMs, tokens, blocked: true, directives };
+        }
+
+        return { answer, thinking, raw: result.raw, durationMs, tokens, directives };
     }
 
     abstract run(prompt: string, onToken?: OnToken): Promise<string>;

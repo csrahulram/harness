@@ -1,6 +1,6 @@
 // Creates a throwaway git worktree so a patch never touches the checkout
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, copyFileSync } from "node:fs";
 import path from "node:path";
 
 export type Work = { dir: string; branch: string };
@@ -11,14 +11,48 @@ function git(args: string[]) {
     return (result.stdout ?? "").trim();
 }
 
-function create(name: string): Work {
+function create(name: string, seed = true): Work {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     const branch = `agent/${name}-${stamp}`;
     const dir = path.resolve(".worktrees", `${name}-${stamp}`);
 
     git(["worktree", "add", "-b", branch, dir, "HEAD"]);
 
+    if (seed) {
+        const carried = carry(dir);
+        // Commit the seed, so a later diff shows the agent's work alone and
+        // not everything that happened to be uncommitted when it started.
+        if (carried.length) {
+            git(["-C", dir, "add", "-A"]);
+            git(["-C", dir, "commit", "--no-verify", "-m", `seed: working tree (${carried.length} files)`]);
+        }
+    }
+
     return { dir, branch };
+}
+
+// A worktree starts at HEAD, so work that is still uncommitted is simply not
+// there and anything importing it fails to compile. Copy the working tree's
+// own changes across so the agent builds against what we actually have.
+function carry(dir: string) {
+    const changed = git(["diff", "--name-only", "HEAD"]);
+    const fresh = git(["ls-files", "--others", "--exclude-standard"]);
+
+    const files = [...changed.split("\n"), ...fresh.split("\n")]
+        .map(line => line.trim())
+        .filter(Boolean)
+        .filter(file => !file.startsWith(".worktrees/"));
+
+    for (const file of files) {
+        const from = path.resolve(file);
+        if (!existsSync(from)) continue; // deleted in the working tree
+
+        const to = path.join(dir, file);
+        mkdirSync(path.dirname(to), { recursive: true });
+        copyFileSync(from, to);
+    }
+
+    return files;
 }
 
 function changes(work: Work) {

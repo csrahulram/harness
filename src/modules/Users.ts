@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import path from "node:path";
 
 const FILE = path.resolve("./workspace/users.json");
+const TOKENS = path.resolve("./workspace/tokens.json");
 const DAY = 24 * 60 * 60 * 1000;
 
 export type Relation = { who: string; relation: string };
@@ -24,7 +25,23 @@ export type Account = {
 
 type Store = { users: Record<string, Account> };
 
-const tokens = new Map<string, { username: string; expires: number }>();
+type Ticket = { username: string; expires: number };
+
+// Kept on disk so a page refresh, or a dev restart, does not sign everyone out
+const tokens: Map<string, Ticket> = (() => {
+    try {
+        const saved: Record<string, Ticket> = JSON.parse(readFileSync(TOKENS, "utf8"));
+        const now = Date.now();
+        return new Map(Object.entries(saved).filter(([, ticket]) => ticket.expires > now));
+    } catch {
+        return new Map();
+    }
+})();
+
+function keep() {
+    mkdirSync(path.dirname(TOKENS), { recursive: true });
+    writeFileSync(TOKENS, JSON.stringify(Object.fromEntries(tokens), null, 2));
+}
 
 function load(): Store {
     try {
@@ -86,6 +103,7 @@ function verify(username: string, password: string) {
 function issue(username: string) {
     const token = randomBytes(24).toString("hex");
     tokens.set(token, { username: clean(username), expires: Date.now() + 7 * DAY });
+    keep();
     return token;
 }
 
@@ -94,13 +112,14 @@ function whoami(token: string) {
     if (!entry) return null;
     if (entry.expires < Date.now()) {
         tokens.delete(token);
+        keep();
         return null;
     }
     return load().users[entry.username] ?? null;
 }
 
 function revoke(token: string) {
-    tokens.delete(String(token ?? ""));
+    if (tokens.delete(String(token ?? ""))) keep();
 }
 
 function profile(username: string) {

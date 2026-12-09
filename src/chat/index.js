@@ -51,7 +51,7 @@ function bubble(role, text) {
 }
 
 clear.addEventListener('click', async () => {
-    await fetch(url + '/api/history', { method: 'DELETE' });
+    await fetch(url + '/api/history', { method: 'DELETE', headers: Session.headers() });
     thread.innerHTML = '';
     output.textContent = '';
     Face.set('idle');
@@ -77,6 +77,7 @@ form.addEventListener('submit', async (event) => {
     input.value = '';
     output.textContent = '';
     bubble('user', text);
+
     Face.set('thinking');
 
     try {
@@ -139,6 +140,13 @@ form.addEventListener('submit', async (event) => {
                             ? `${event.tokens} tokens · ${event.tokensPerSecond} tok/s`
                             : '';
                         rateBar(node, event.turns);
+
+                        // A tool asked the page to do something the model must not do itself
+                        for (const order of event.directives ?? []) {
+                            if (order.action !== 'ask-password') continue;
+                            if (order.mode === 'signup') Session.openSignup(order.username ?? null);
+                            else Session.askPassword(order.username ?? null, null);
+                        }
                     }
                 }
             }

@@ -51,7 +51,7 @@ export async function sessions(request: Request, response: Response) {
                 agent,
                 id,
                 user: meta.user ?? "anonymous",
-                backend: meta.backend ?? null,
+                provider: meta.provider ?? meta.backend ?? null,
                 engine: meta.engine ?? meta.model ?? null,
                 device: meta.device,
                 startedAt: meta.startedAt,

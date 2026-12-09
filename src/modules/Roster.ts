@@ -9,7 +9,7 @@ function clean(user: string) {
     return (user || "anonymous").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || "anonymous";
 }
 
-function forUser(user: string) {
+function forUser(user: string, signedIn = false) {
     const id = clean(user);
 
     if (!agents.has(id)) {
@@ -20,6 +20,7 @@ function forUser(user: string) {
 
     const agent = agents.get(id)!;
     agent.about = Users.describe(id);
+    agent.signedIn = signedIn;
     return agent;
 }
 

@@ -5,7 +5,8 @@ import { current } from "./auth.js";
 
 async function generate(request: Request, response: Response) {
     const prompt = String(request.body.prompt ?? "").trim();
-    const agent = Roster.forUser(current(request)?.username ?? "anonymous");
+    const account = current(request);
+    const agent = Roster.forUser(account?.username ?? "guest", Boolean(account));
 
     if (!prompt) {
         response.status(400).json({ error: "Prompt is empty" });
@@ -14,7 +15,7 @@ async function generate(request: Request, response: Response) {
 
     try {
         const text = await agent.run(prompt);
-        response.json({ text, agent: agent.name, user: agent.user, session: agent.session, turns: agent.history().length });
+        response.json({ text, agent: agent.name, user: agent.user, session: agent.session, turns: agent.history().length, directives: (agent as any).directives ?? [] });
     } catch (error) {
         response.status(500).json({ error: String(error) });
     }

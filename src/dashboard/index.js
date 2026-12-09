@@ -100,6 +100,22 @@ async function overview() {
     content.append(table(sessions, ['User', 'Session', 'Agent', 'Engine', 'Turns', 'Duration', 'Feedback', 'Verdict']));
 }
 
+// The exact message array handed to the model on this call
+function context(messages, maxTokens) {
+    const box = el('details', 'context');
+    const head = el('summary', null, `context in · ${messages.length} messages`);
+    if (maxTokens) head.append(el('span', 'tag', `max ${maxTokens} tok`));
+    box.append(head);
+
+    for (const message of messages) {
+        const line = el('div', `msg ${message.role}`);
+        line.append(el('span', 'role', message.role));
+        line.append(el('pre', null, String(message.content ?? '')));
+        box.append(line);
+    }
+    return box;
+}
+
 function traceRow(entry) {
     const row = el('tr');
     const d = entry.data ?? {};
@@ -108,7 +124,9 @@ function traceRow(entry) {
     row.append(el('td', 'mono', entry.type));
 
     const detail = el('td');
-    if (entry.type === 'model.call.done') {
+    if (entry.type === 'model.call.start' && Array.isArray(d.context)) {
+        detail.append(context(d.context, d.maxTokens));
+    } else if (entry.type === 'model.call.done') {
         if (d.tokens) detail.append(el('span', 'tag', `${d.tokens} tok`));
         if (d.tokensPerSecond) detail.append(el('span', 'tag', `${d.tokensPerSecond} tok/s`));
         if (d.cost) detail.append(el('span', 'tag', `$${d.cost}`));
@@ -139,7 +157,7 @@ async function detail(agent, id) {
     content.append(back);
 
     content.append(el('h2', null, `${data.meta.user ?? 'anonymous'} · ${agent}`));
-    content.append(el('p', 'dim', `${id} · ${data.meta.engine ?? data.meta.model ?? '?'} · ${data.meta.backend ?? '?'} · started ${clock(data.meta.startedAt)}`));
+    content.append(el('p', 'dim', `${id} · ${data.meta.engine ?? data.meta.model ?? '?'} · ${data.meta.provider ?? data.meta.backend ?? '?'} · started ${clock(data.meta.startedAt)}`));
 
     if (data.feedback?.length) {
         content.append(el('h3', null, 'Feedback'));

@@ -4,7 +4,7 @@ import Roster from "../../modules/Roster.js";
 import { current } from "./auth.js";
 
 async function history(request: Request, response: Response) {
-    const who = current(request)?.username ?? "anonymous";
+    const who = current(request)?.username ?? "guest";
     const agent = Roster.forUser(who);
     if (request.method === "DELETE") {
         agent.forget();

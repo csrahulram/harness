@@ -5,7 +5,8 @@ import { current } from "./auth.js";
 
 async function stream(request: Request, response: Response) {
     const prompt = String(request.body.prompt ?? "").trim();
-    const agent = Roster.forUser(current(request)?.username ?? "anonymous");
+    const account = current(request);
+    const agent = Roster.forUser(account?.username ?? "guest", Boolean(account));
 
     if (!prompt) {
         response.status(400).json({ error: "Prompt is empty" });
@@ -32,6 +33,7 @@ async function stream(request: Request, response: Response) {
             turns: agent.history().length,
             tokens: last?.data.tokens,
             tokensPerSecond: last?.data.tokensPerSecond,
+            directives: (agent as any).directives ?? [],
         });
     } catch (error) {
         send({ error: String(error) });

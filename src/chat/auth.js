@@ -16,6 +16,7 @@ const tabUp = document.getElementById('tab-signup');
 const promptForm = document.getElementById('prompt-form');
 const threadBox = document.getElementById('thread');
 
+const signinOpen = document.getElementById('signin-open');
 const relations = document.getElementById('relations');
 const relationList = document.getElementById('relation-list');
 
@@ -37,12 +38,31 @@ function setMode(next) {
     authNote.textContent = '';
 }
 
-function offerSignin(name) {
+// Ask this person for their password without losing the conversation
+function askPassword(name, note) {
     setMode('signin');
-    username.value = name;
+    gate.hidden = false;
+    username.value = name ?? '';
     password.value = '';
-    authNote.textContent = name + ' already exists. Sign in with their password.';
-    password.focus();
+    if (note) authNote.textContent = note;
+    gate.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    (name ? password : username).focus();
+}
+
+signinOpen.onclick = () => askPassword(null, null);
+
+// Same door, opened on the New person tab
+function openSignup(name) {
+    setMode('signup');
+    gate.hidden = false;
+    username.value = name ?? '';
+    password.value = '';
+    gate.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    (name ? password : username).focus();
+}
+
+function offerSignin(name) {
+    askPassword(name, name + ' already exists. Sign in with their password.');
 }
 
 function signedIn(data) {
@@ -53,9 +73,9 @@ function signedIn(data) {
     localStorage.setItem('harness-username', data.username);
 
     gate.hidden = true;
-    who.hidden = false;
-    promptForm.hidden = false;
-    threadBox.hidden = false;
+    signinOpen.hidden = true;
+    document.getElementById('relations-open').hidden = false;
+    document.getElementById('signout').hidden = false;
     whoName.textContent = data.profile?.displayName ?? data.username;
     drawRelations();
     document.getElementById('prompt')?.focus();
@@ -69,12 +89,13 @@ function signedOut() {
     localStorage.removeItem('harness-token');
     localStorage.removeItem('harness-username');
 
-    gate.hidden = false;
-    who.hidden = true;
-    promptForm.hidden = true;
-    threadBox.hidden = true;
+    gate.hidden = true;
+    signinOpen.hidden = false;
+    document.getElementById('relations-open').hidden = true;
+    document.getElementById('signout').hidden = true;
+    whoName.textContent = 'Guest';
     threadBox.innerHTML = '';
-    username.focus();
+    document.getElementById('prompt')?.focus();
 }
 
 tabIn.onclick = () => setMode('signin');
@@ -154,12 +175,6 @@ document.getElementById('rel-add').onclick = () => {
 };
 
 async function resume() {
-    const household = await fetch(`${authUrl}/api/household`).then(r => r.json()).catch(() => null);
-    if (household?.setupNeeded) {
-        setMode('signup');
-        authNote.textContent = 'No one here yet. Create the first account.';
-    }
-
     if (!Session.token) return signedOut();
 
     const response = await fetch(`${authUrl}/api/me`, { headers: Session.headers() });
@@ -169,5 +184,7 @@ async function resume() {
     signedIn({ token: Session.token, username: data.username, profile: data.profile });
 }
 
+Session.askPassword = askPassword;
+Session.openSignup = openSignup;
 window.Session = Session;
 resume();

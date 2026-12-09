@@ -73,6 +73,13 @@ export async function profile(request: Request, response: Response) {
     }
 }
 
+// Does this name belong to someone here? Says nothing secret either way.
+export async function identify(request: Request, response: Response) {
+    const name = Users.clean(String(request.body?.name ?? ""));
+    const found = name ? Users.profile(name) : null;
+    response.json({ known: Boolean(found), username: name, displayName: found?.displayName ?? null });
+}
+
 export async function household(request: Request, response: Response) {
     response.json({ setupNeeded: Users.count() === 0, people: Users.count() });
 }

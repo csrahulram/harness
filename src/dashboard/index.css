@@ -286,3 +286,39 @@ td.mono, .mono {
     font: inherit;
     cursor: pointer;
 }
+
+/* The exact context handed to the model */
+.context summary {
+    cursor: pointer;
+    color: #a5b4fc;
+}
+
+.context .msg {
+    display: grid;
+    grid-template-columns: 72px 1fr;
+    gap: 10px;
+    padding: 7px 0;
+    border-top: 1px solid #27272a;
+}
+
+.context .role {
+    color: #71717a;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+}
+
+.context .msg.system .role {
+    color: #fbbf24;
+}
+
+.context .msg.user .role {
+    color: #60a5fa;
+}
+
+.context .msg pre {
+    margin: 0;
+    white-space: pre-wrap;
+    font-size: 12px;
+    color: #d4d4d8;
+}

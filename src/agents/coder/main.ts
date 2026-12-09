@@ -5,10 +5,26 @@ import Gates from "../../modules/Gates.js";
 
 class CoderAgent extends Agent {
     name = "coder";
-    backend = process.env.CODER_BACKEND ?? "claude";
+    // Writing a whole file is a local job. The cli provider is still there for
+    // patching an existing codebase, which needs tools we do not have locally.
+    provider = process.env.CODER_PROVIDER ?? process.env.CODER_BACKEND ?? "ollama";
+    ollamaModel = process.env.CODER_MODEL ?? "qwen3:8b";
+    maxTokens = 3000;
     system = "You are editing a small TypeScript harness. Make the smallest change that satisfies the task. Do not touch .env, .github or the files under src/modules named Gates or Worktree. Do not add dependencies.";
 
     keepWorktree = process.env.CODER_KEEP !== "false";
+
+    // One file, written from scratch by the local model. No tools, no edits:
+    // the caller decides what to do with what comes back.
+    async draft(brief: string) {
+        const started = Date.now();
+        await this.trace("draft.start", { chars: brief.length });
+
+        const { answer } = await this.ask([{ role: "user", content: brief }]);
+
+        await this.trace("draft.done", { durationMs: Date.now() - started, chars: answer.length });
+        return answer;
+    }
 
     async run(task: string, onToken?: OnToken) {
         const work = Worktree.create("task");
@@ -18,7 +34,7 @@ class CoderAgent extends Agent {
         let patch;
 
         try {
-            patch = await this.claude(task, {
+            patch = await this.cli(task, {
                 cwd: work.dir,
                 tools: "Read Write Edit Glob Grep",
                 timeoutMs: 900000,

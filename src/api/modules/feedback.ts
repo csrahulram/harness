@@ -10,7 +10,7 @@ async function feedback(request: Request, response: Response) {
     const agent = String(request.body.agent ?? "default");
     const session = String(request.body.session ?? "");
     const rating = String(request.body.rating ?? "");
-    const user = current(request)?.username ?? "anonymous";
+    const user = current(request)?.username ?? "guest";
     const note = String(request.body.note ?? "");
     const turn = Number(request.body.turn ?? 0);
 

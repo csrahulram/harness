@@ -94,5 +94,5 @@ if (SKIP_RUN) {
     process.exit(0);
 }
 
-const env = { ...process.env, AGENT_BACKEND: ollama ? "ollama" : "local", OLLAMA_MODEL: MODEL };
+const env = { ...process.env, AGENT_PROVIDER: ollama ? "ollama" : "local", OLLAMA_MODEL: MODEL };
 run("docker", ["compose", "up", service], { env });
