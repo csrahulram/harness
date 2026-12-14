@@ -55,6 +55,8 @@ class ResearchAgent extends Agent {
 
     // What does this request leave open that changes what gets built?
     async interview(goal: string, limit = 4) {
+        // Someone is sitting in the chat box waiting for these questions.
+        this.priority = "interactive";
         await this.trace("research.interview", { goal });
 
         const { answer } = await this.ask([{
@@ -77,6 +79,9 @@ class ResearchAgent extends Agent {
 
     // Read up on how the thing is actually done, using the web tools
     async investigate(goal: string, qa: string) {
+        // Reading and writing the brief happens while the person waits for a
+        // progress bar, not for a reply, so it yields to live chat.
+        this.priority = "background";
         await this.online();
         await this.trace("research.investigate", { goal });
 
@@ -102,6 +107,7 @@ class ResearchAgent extends Agent {
 
     // Turn all of it into instructions precise enough to follow
     async specify(goal: string, qa: string, findings: string) {
+        this.priority = "background";
         await this.trace("research.specify", { goal });
 
         const { answer } = await this.ask([{

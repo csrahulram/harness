@@ -8,6 +8,7 @@ import { overview, plans } from "./modules/insight.js";
 import { signup, signin, signout, me, profile, household, identify } from "./modules/auth.js";
 import history from "./modules/history.js";
 import status from "./modules/status.js";
+import queue from "./modules/queue.js";
 import corsAll from "./modules/cors.js";
 import { sessions, session, memory } from "./modules/store.js";
 
@@ -26,6 +27,7 @@ api.post("/profile", profile);
 // Guests may chat. Signing in is what attaches the turns to a person.
 api.post("/identify", identify);
 api.get("/progress", progress);
+api.get("/queue", queue);
 api.get("/overview", overview);
 api.get("/plans", plans);
 api.post("/generate", generate);

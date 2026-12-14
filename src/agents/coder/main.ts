@@ -10,6 +10,9 @@ class CoderAgent extends Agent {
     provider = process.env.CODER_PROVIDER ?? process.env.CODER_BACKEND ?? "ollama";
     ollamaModel = process.env.CODER_MODEL ?? "qwen3:8b";
     maxTokens = 3000;
+
+    // Nobody is watching a build happen, so it yields to anyone who is chatting.
+    priority = "background" as const;
     system = "You are editing a small TypeScript harness. Make the smallest change that satisfies the task. Do not touch .env, .github or the files under src/modules named Gates or Worktree. Do not add dependencies.";
 
     keepWorktree = process.env.CODER_KEEP !== "false";

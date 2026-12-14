@@ -219,6 +219,107 @@ export const scenarios: Scenario[] = [
         },
     },
     {
+        name: "two turns at once take their turn",
+        tags: ["model"],
+        async run(rig) {
+            await freshGuest(rig);
+
+            // Fired together. One GPU, one slot: the second should wait rather
+            // than contend, and the wait should be written into its trace.
+            const both = await Promise.all([
+                say(rig, "reply with the single word one"),
+                say(rig, "reply with the single word two"),
+            ]);
+
+            const first = both[0]!;
+            const queued = traceOf(rig, first.agent, first.session)
+                .filter(entry => entry.type === "model.queued");
+
+            if (!queued.length) return fail("neither call queued, so they ran at the same time");
+
+            const { body } = await get(rig, "/queue");
+            const gpu = body.lanes?.find((lane: any) => lane.name === "gpu");
+
+            if (gpu?.running) return fail(`the gpu lane still shows ${gpu.running} running after both finished`);
+
+            return pass(`one waited ${Math.round(queued[0]!.data.waitedMs)}ms behind the other`);
+        },
+    },
+    {
+        name: "a build yields to someone chatting",
+        tags: ["fast"],
+        async run() {
+            const { scheduler } = await import("../modules/Scheduler.js");
+
+            const order: string[] = [];
+            const hold = (ms: number) => new Promise(done => setTimeout(done, ms));
+
+            // Occupy the only slot, queue a build behind it, then a chat turn.
+            // The chat turn arrived last and must still go first.
+            const blocker = scheduler.run({ lane: "test", label: "blocker" }, async () => {
+                await hold(120);
+                order.push("blocker");
+            });
+
+            await hold(10);
+            const build = scheduler.run({ lane: "test", priority: "background", label: "build" }, async () => {
+                order.push("build");
+            });
+
+            await hold(10);
+            const chat = scheduler.run({ lane: "test", priority: "interactive", label: "chat" }, async () => {
+                order.push("chat");
+            });
+
+            await Promise.all([blocker, build, chat]);
+
+            return order.join(" ") === "blocker chat build"
+                ? pass(`ran in the order ${order.join(" ")}`)
+                : fail(`ran in the order ${order.join(" ")}`);
+        },
+    },
+    {
+        name: "a lane of one never runs two at once",
+        tags: ["fast"],
+        async run() {
+            const { scheduler } = await import("../modules/Scheduler.js");
+
+            let inside = 0;
+            let worst = 0;
+
+            await Promise.all(
+                Array.from({ length: 12 }, (_, at) =>
+                    scheduler.run({ lane: "solo", label: `job ${at}` }, async () => {
+                        inside++;
+                        worst = Math.max(worst, inside);
+                        await new Promise(done => setTimeout(done, 5));
+                        inside--;
+                    })),
+            );
+
+            return worst === 1
+                ? pass("12 jobs, never more than one at a time")
+                : fail(`${worst} ran at once in a lane of one`);
+        },
+    },
+    {
+        name: "a failed call frees its slot",
+        tags: ["fast"],
+        async run() {
+            const { scheduler } = await import("../modules/Scheduler.js");
+
+            await scheduler.run({ lane: "broken", label: "thrower" }, async () => {
+                throw new Error("on purpose");
+            }).then(() => undefined, () => undefined);
+
+            const after = await scheduler.run({ lane: "broken", label: "after", waitMs: 2000 }, async () => "through");
+
+            return after.value === "through"
+                ? pass("the lane kept working after a call threw")
+                : fail("the slot was never released");
+        },
+    },
+    {
         name: "the web tools refuse a private address",
         tags: ["fast"],
         async run(rig) {

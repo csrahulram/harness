@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import modelLoader from "../modules/ModelLoader.js";
 import Guard from "../modules/Guard.js";
+import scheduler, { type Priority } from "../modules/Scheduler.js";
 import { McpClient } from "../mcp/client.js";
 import { describe as describeTool } from "./Tool.js";
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
@@ -85,6 +86,12 @@ export abstract class Agent {
     cliModel = process.env.AGENT_CLI_MODEL ?? process.env.CLAUDE_MODEL ?? "";
     cliTools = process.env.AGENT_CLI_TOOLS ?? process.env.CLAUDE_TOOLS ?? "";
     cwd = process.cwd();
+
+    // Work a person is waiting on goes before work nobody is watching.
+    priority: Priority = "interactive";
+
+    // Which hardware this agent contends for. Normally the provider decides.
+    lane = "";
 
     // Screening is on for every agent. Turn it off per agent, or with AGENT_GUARD=false.
     guard = process.env.AGENT_GUARD !== "false";
@@ -347,6 +354,29 @@ export abstract class Agent {
         return entry;
     }
 
+    // Every provider call goes through the queue, so two turns on one GPU
+    // take their turn instead of fighting. The slot is held around this call
+    // and nothing else: tools, and any agent they call, run outside it.
+    protected async callModel(history: Message[], onToken?: OnToken, tools?: Tool[]) {
+        const lane = this.lane || scheduler.laneFor(this.provider);
+
+        const ticket = await scheduler.run(
+            { lane, priority: this.priority, label: `${this.name} (${this.engine})` },
+            () => this.chosen.call(history, onToken, tools),
+        );
+
+        if (ticket.waitedMs > 50) {
+            await this.trace("model.queued", {
+                lane,
+                priority: this.priority,
+                waitedMs: ticket.waitedMs,
+                behind: ticket.queueDepth,
+            });
+        }
+
+        return ticket.value;
+    }
+
     get engine() {
         return this.chosen.engine();
     }
@@ -553,7 +583,7 @@ export abstract class Agent {
         // The model may answer, or may ask for tools and then answer.
         const directives: Array<Record<string, unknown>> = [];
         const alreadyRun = new Set<string>();
-        let result = await this.chosen.call(history, onToken, this.tools);
+        let result = await this.callModel(history, onToken, this.tools);
 
         for (let round = 0; round < this.maxToolRounds && result.toolCalls?.length; round++) {
             history.push({ role: "assistant", content: result.raw ?? "", tool_calls: result.toolCalls });
@@ -574,7 +604,7 @@ export abstract class Agent {
                 history.push({ role: "tool", tool_name: call.function.name, content: outcome.text });
             }
 
-            result = await this.chosen.call(history, onToken, this.tools);
+            result = await this.callModel(history, onToken, this.tools);
         }
 
         const durationMs = Date.now() - started;
