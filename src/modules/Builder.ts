@@ -83,6 +83,7 @@ function brief(plan: Plan, sample: string, errors?: string, previous?: string) {
         "This project compiles under strict TypeScript. Avoid the usual traps:",
         "- An options object of string literals widens to `string` and stops matching its type.",
         "  Write `{ hour: \"numeric\" } as const`, or pass the object inline at the call.",
+        "- Every relative import needs a .js extension, even from a .ts file: `../abstract/Tool.js`.",
         "- Give every parameter a type. An implicit `any` is an error here, not a warning.",
         "- Index into an array or a record only after checking the value exists.",
         "- `catch (error)` gives you `unknown`: wrap it with `String(error)` before using it.",
@@ -156,9 +157,11 @@ async function probe(work: { dir: string }, plan: Plan, source: string) {
     return { ok: run.status === 0, output: output.slice(0, 3000), spec };
 }
 
-export async function build(capability: string, user: string, attempts = 5) {
-    const id = randomUUID().slice(0, 8);
-    const plan: Plan = { name: slug(capability).slice(0, 30), summary: capability };
+export async function build(capability: string, user: string, attempts = 5, track?: string, label?: string) {
+    // A researched project already has an id the page is watching
+    const id = track ?? randomUUID().slice(0, 8);
+    // The name comes from the short goal, the brief from the research
+    const plan: Plan = { name: slug(label ?? capability).slice(0, 30), summary: capability };
 
     const say = (stage: string, note: string, percent: number, extra: Partial<{ done: boolean; ok: boolean }> = {}) =>
         Progress.publish({ build: id, user, stage, note, percent, ...extra });

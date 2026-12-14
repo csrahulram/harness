@@ -3,8 +3,7 @@ import type { Request, Response } from "express";
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
-const ROOT = path.resolve("./workspace/sessions");
-const LONG_TERM = path.resolve("./workspace/memory/long-term.jsonl");
+import { SESSIONS as ROOT, LONG_TERM } from "../../modules/Workspace.js";
 
 async function lines(file: string) {
     try {

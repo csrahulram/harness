@@ -4,6 +4,7 @@ import generate from "./modules/generate.js";
 import stream from "./modules/stream.js";
 import feedback from "./modules/feedback.js";
 import progress from "./modules/progress.js";
+import { overview, plans } from "./modules/insight.js";
 import { signup, signin, signout, me, profile, household, identify } from "./modules/auth.js";
 import history from "./modules/history.js";
 import status from "./modules/status.js";
@@ -25,6 +26,8 @@ api.post("/profile", profile);
 // Guests may chat. Signing in is what attaches the turns to a person.
 api.post("/identify", identify);
 api.get("/progress", progress);
+api.get("/overview", overview);
+api.get("/plans", plans);
 api.post("/generate", generate);
 api.post("/stream", stream);
 api.get("/history", history);

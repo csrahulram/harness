@@ -65,8 +65,7 @@ export type Episode = {
 
 export type Fact = { at: string; session: string; text: string; tags: string[] };
 
-const SESSIONS = "./workspace/sessions";
-const LONG_TERM = "./workspace/memory/long-term.jsonl";
+import { SESSIONS, LONG_TERM } from "../modules/Workspace.js";
 
 export abstract class Agent {
     abstract name: string;
@@ -205,7 +204,7 @@ export abstract class Agent {
     }
 
     get toolContext(): ToolContext {
-        return { user: this.user, signedIn: this.signedIn, agent: this.name, session: this.session };
+        return { user: this.user, signedIn: this.signedIn, agent: this.name, session: this.session, turn: this.history().length };
     }
 
     // Runs one call the model asked for. Never throws into the loop: a

@@ -12,9 +12,12 @@ async function init() {
     // const result = await textGenerator('Generate a small greeting text', { max_new_tokens: 20 });
     // console.log(result[0]?.generated_text);
 
-    const apiServer = CreateServer('./src/api', 5200, api);
-    const chatServer = CreateServer('./src/chat', 5000);
-    const dashbordServer = CreateServer('./src/dashboard', 5100);
+    // Overridable so an eval run can take its own ports and not collide
+    const port = (name: string, fallback: number) => Number(process.env[name] ?? fallback);
+
+    const apiServer = CreateServer('./src/api', port('API_PORT', 5200), api);
+    const chatServer = CreateServer('./src/chat', port('CHAT_PORT', 5000));
+    const dashbordServer = CreateServer('./src/dashboard', port('DASHBOARD_PORT', 5100));
 
     const broadcast = CreateSocket(dashbordServer, HandleCommand)
 }

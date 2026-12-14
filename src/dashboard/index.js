@@ -1,4 +1,9 @@
-// Browses sessions by user, duration and feedback, and surfaces the weak ones
+// What the harness is doing, and what is stopping it working.
+//
+// The sessions table answers "what happened". The health view answers "what
+// should I fix", which is the only question that improves anything.
+import { drawFlow } from './flow.js';
+
 const port = document.querySelector('meta[name="api-port"]')?.content ?? '5200';
 const api = `http://${location.hostname}:${port}/api`;
 
@@ -6,8 +11,9 @@ const sidebar = document.getElementById('sidebar');
 const content = document.getElementById('content');
 const live = document.getElementById('live');
 
-let view = { kind: 'overview' };
+let view = { kind: 'health' };
 let cache = [];
+let health = null;
 
 const get = async path => (await fetch(api + path)).json();
 
@@ -25,10 +31,170 @@ const ms = value => value === null || value === undefined ? '—'
 
 const clock = value => value ? new Date(value).toLocaleString() : '—';
 
-function badge(verdict) {
-    const node = el('span', `badge ${verdict}`, verdict);
-    return node;
+const badge = verdict => el('span', `badge ${verdict}`, verdict);
+
+function cards(stats) {
+    const box = el('div', 'cards');
+
+    for (const [label, value, tone] of stats) {
+        const card = el('div', `stat ${tone ?? ''}`);
+        card.append(el('span', 'stat-value', String(value)));
+        card.append(el('span', 'stat-label', label));
+        box.append(card);
+    }
+
+    return box;
 }
+
+// ─── what to fix ────────────────────────────────────────────────────────────
+
+function healthView() {
+    content.innerHTML = '';
+    if (!health) return content.append(el('p', 'dim', 'Still reading the traces…'));
+
+    const { builds, feedback, failures, tools, guardBlocks } = health;
+
+    content.append(cards([
+        ['sessions', health.sessions],
+        ['people', health.users],
+        ['steps traced', health.steps],
+        ['median tok/s', health.medianTokensPerSecond ?? '—'],
+        ['marked bad', health.badSessions, health.badSessions ? 'warn' : ''],
+        ['unrated', health.unrated],
+        ['tools built', builds.built, builds.built ? 'good' : ''],
+        ['builds failed', builds.failed, builds.failed ? 'warn' : ''],
+    ]));
+
+    // The actionable part
+    content.append(el('h3', null, 'Why builds are failing'));
+
+    if (!failures.length) {
+        content.append(el('p', 'dim', 'No failed builds on record.'));
+    } else {
+        content.append(el('p', 'dim', 'Grouped by cause. A cause that repeats is a line missing from the brief the coding model is given.'));
+
+        for (const failure of failures) {
+            const card = el('div', 'card issue');
+            const head = el('div', 'issue-head');
+            head.append(el('span', 'issue-reason', failure.reason));
+            head.append(el('span', `tag ${failure.count > 1 ? 'bad' : ''}`, `${failure.count}×`));
+            card.append(head);
+
+            if (failure.advice) card.append(el('p', 'advice', failure.advice));
+            card.append(el('p', 'dim', failure.examples.join(' · ')));
+            content.append(card);
+        }
+    }
+
+    // Tools and whether anything actually calls them
+    content.append(el('h3', null, `Tools (${tools.length})`));
+
+    const table = el('table', 'grid');
+    const head = el('tr', 'head');
+    for (const title of ['Tool', 'Calls', 'Failed', 'Average', 'Last used']) head.append(el('th', null, title));
+    table.append(head);
+
+    for (const tool of tools) {
+        const row = el('tr', tool.failed ? 'bad' : '');
+        row.append(el('td', 'mono', tool.name));
+        row.append(el('td', 'num', String(tool.calls)));
+        row.append(el('td', 'num', tool.failed ? String(tool.failed) : '—'));
+        row.append(el('td', 'num', tool.avgMs === null ? '—' : ms(tool.avgMs)));
+        row.append(el('td', null, tool.lastAt ? clock(tool.lastAt) : 'never'));
+        table.append(row);
+    }
+
+    content.append(table);
+
+    if (health.unusedTools.length) {
+        content.append(el('p', 'dim', `Never called: ${health.unusedTools.join(', ')}. Either the description does not match how people ask, or the tool is not needed.`));
+    }
+
+    if (health.toolRepeats) {
+        content.append(el('p', 'dim', `${health.toolRepeats} repeated tool call(s) were stopped. A model looping on one call usually means its result did not read as an answer.`));
+    }
+
+    // Guard
+    content.append(el('h3', null, `Blocked by the guard (${guardBlocks.length})`));
+
+    if (!guardBlocks.length) {
+        content.append(el('p', 'dim', 'Nothing has been blocked.'));
+    } else {
+        for (const block of guardBlocks) {
+            const card = el('div', 'card');
+            card.append(el('span', 'tag bad', block.rules.join(', ') || 'blocked'));
+            card.append(el('span', 'meta', ` ${block.where} · risk ${block.risk} · ${block.user} · ${clock(block.at)}`));
+            content.append(card);
+        }
+    }
+
+    const votes = feedback.good + feedback.normal + feedback.bad;
+    content.append(el('p', 'dim', votes
+        ? `${votes} ratings: ${feedback.good} good, ${feedback.normal} okay, ${feedback.bad} bad.`
+        : 'Nobody has rated an answer yet, so there is no signal to improve against.'));
+}
+
+// ─── what it tried to build ─────────────────────────────────────────────────
+
+async function plansView() {
+    const list = await get('/plans');
+    content.innerHTML = '';
+
+    content.append(el('h2', null, `Projects (${list.length})`));
+    content.append(el('p', 'dim', 'Each one is the harness being asked for something it could not do.'));
+
+    if (!list.length) return content.append(el('p', 'dim', 'Nothing yet.'));
+
+    for (const plan of list) {
+        const card = el('div', `card plan ${plan.stage}`);
+
+        const head = el('div', 'issue-head');
+        head.append(el('span', 'issue-reason', plan.goal));
+        head.append(badge(plan.stage));
+        card.append(head);
+
+        card.append(el('span', 'meta', `${plan.user} · ${clock(plan.startedAt)}${plan.tool ? ` · ${plan.tool}` : ''}`));
+
+        if (plan.questions?.length) {
+            const qa = el('details');
+            qa.append(el('summary', null, `what it asked (${plan.questions.length})`));
+
+            for (let at = 0; at < plan.questions.length; at++) {
+                const pair = el('div', 'qa');
+                pair.append(el('p', 'question', plan.questions[at]));
+                pair.append(el('p', 'answer', plan.answers?.[at] || '(unanswered)'));
+                qa.append(pair);
+            }
+
+            card.append(qa);
+        }
+
+        if (plan.findings) {
+            const box = el('details');
+            box.append(el('summary', null, 'what it found out'));
+            box.append(el('pre', null, plan.findings));
+            card.append(box);
+        }
+
+        if (plan.spec) {
+            const box = el('details');
+            box.append(el('summary', null, 'the brief it wrote'));
+            box.append(el('pre', null, plan.spec));
+            card.append(box);
+        }
+
+        if (plan.note) {
+            const box = el('details');
+            box.append(el('summary', null, 'why it stopped'));
+            box.append(el('pre', 'failure', plan.note));
+            card.append(box);
+        }
+
+        content.append(card);
+    }
+}
+
+// ─── sessions ───────────────────────────────────────────────────────────────
 
 function sessionRow(item) {
     const row = el('tr', item.verdict === 'bad' ? 'bad' : '');
@@ -55,52 +221,41 @@ function sessionRow(item) {
     return row;
 }
 
-function table(items, heads) {
+const HEADS = ['User', 'Session', 'Agent', 'Engine', 'Turns', 'Duration', 'Feedback', 'Verdict'];
+
+function table(items) {
     const node = el('table', 'grid');
     const head = el('tr', 'head');
-    for (const title of heads) head.append(el('th', null, title));
+    for (const title of HEADS) head.append(el('th', null, title));
     node.append(head);
     for (const item of items) node.append(sessionRow(item));
     return node;
 }
 
-async function overview() {
-    const sessions = cache;
+function sessionsView() {
+    const bad = cache.filter(item => item.verdict === 'bad');
     content.innerHTML = '';
-
-    const users = new Set(sessions.map(item => item.user));
-    const bad = sessions.filter(item => item.verdict === 'bad');
-    const unrated = sessions.filter(item => item.verdict === 'unrated');
-    const totalMs = sessions.reduce((sum, item) => sum + (item.durationMs ?? 0), 0);
-    const spend = sessions.reduce((sum, item) => sum + (item.cost ?? 0), 0);
-
-    const cards = el('div', 'cards');
-    const stat = (label, value, tone) => {
-        const card = el('div', `stat ${tone ?? ''}`);
-        card.append(el('span', 'stat-value', value));
-        card.append(el('span', 'stat-label', label));
-        cards.append(card);
-    };
-
-    stat('sessions', String(sessions.length));
-    stat('users', String(users.size));
-    stat('needs work', String(bad.length), bad.length ? 'warn' : '');
-    stat('unrated', String(unrated.length));
-    stat('total time', ms(totalMs));
-    stat('reported cost', spend ? `$${spend.toFixed(2)}` : '—');
-    content.append(cards);
 
     if (bad.length) {
         content.append(el('h3', null, `Needs work (${bad.length})`));
-        content.append(el('p', 'dim', 'Sessions a user marked bad. These are the ones to feed back into the loop.'));
-        content.append(table(bad, ['User', 'Session', 'Agent', 'Engine', 'Turns', 'Duration', 'Feedback', 'Verdict']));
+        content.append(el('p', 'dim', 'Sessions a person marked bad. Read these first.'));
+        content.append(table(bad));
     }
 
-    content.append(el('h3', null, `All sessions (${sessions.length})`));
-    content.append(table(sessions, ['User', 'Session', 'Agent', 'Engine', 'Turns', 'Duration', 'Feedback', 'Verdict']));
+    content.append(el('h3', null, `All sessions (${cache.length})`));
+    content.append(table(cache));
 }
 
-// The exact message array handed to the model on this call
+function userView(user) {
+    const mine = cache.filter(item => item.user === user);
+    content.innerHTML = '';
+    content.append(el('h2', null, user));
+    content.append(el('p', 'dim', `${mine.length} sessions · ${ms(mine.reduce((sum, item) => sum + (item.durationMs ?? 0), 0))} total`));
+    content.append(table(mine));
+}
+
+// ─── one session ────────────────────────────────────────────────────────────
+
 function context(messages, maxTokens) {
     const box = el('details', 'context');
     const head = el('summary', null, `context in · ${messages.length} messages`);
@@ -113,6 +268,7 @@ function context(messages, maxTokens) {
         line.append(el('pre', null, String(message.content ?? '')));
         box.append(line);
     }
+
     return box;
 }
 
@@ -124,6 +280,7 @@ function traceRow(entry) {
     row.append(el('td', 'mono', entry.type));
 
     const detail = el('td');
+
     if (entry.type === 'model.call.start' && Array.isArray(d.context)) {
         detail.append(context(d.context, d.maxTokens));
     } else if (entry.type === 'model.call.done') {
@@ -131,19 +288,28 @@ function traceRow(entry) {
         if (d.tokensPerSecond) detail.append(el('span', 'tag', `${d.tokensPerSecond} tok/s`));
         if (d.cost) detail.append(el('span', 'tag', `$${d.cost}`));
         detail.append(el('span', 'tag', ms(d.durationMs)));
+
         if (d.thinking) {
             const think = el('details');
             think.append(el('summary', null, 'thinking'));
             think.append(el('pre', null, d.thinking));
             detail.append(think);
         }
+
         if (d.answer) detail.append(el('p', 'answer', d.answer));
+    } else if (entry.type.startsWith('tool.')) {
+        detail.append(el('span', `tag ${entry.type === 'tool.failed' ? 'bad' : 'good'}`, d.tool ?? ''));
+        detail.append(el('span', 'dim', String(d.text ?? d.error ?? JSON.stringify(d.args ?? {})).slice(0, 200)));
+    } else if (entry.type.startsWith('guard.')) {
+        detail.append(el('span', 'tag bad', d.verdict ?? ''));
+        detail.append(el('span', 'dim', (d.hits ?? []).map(hit => hit.rule).join(', ')));
     } else if (entry.type.startsWith('gate.')) {
         detail.append(el('span', `tag ${entry.type === 'gate.pass' ? 'good' : 'bad'}`, d.name ?? ''));
         detail.append(el('span', 'dim', d.detail ?? ''));
     } else {
         detail.append(el('span', 'dim', JSON.stringify(d).slice(0, 180)));
     }
+
     row.append(detail);
     return row;
 }
@@ -153,45 +319,48 @@ async function detail(agent, id) {
     content.innerHTML = '';
 
     const back = el('button', 'back', '← all sessions');
-    back.onclick = () => show({ kind: 'overview' });
+    back.onclick = () => show({ kind: 'sessions' });
     content.append(back);
 
-    content.append(el('h2', null, `${data.meta.user ?? 'anonymous'} · ${agent}`));
-    content.append(el('p', 'dim', `${id} · ${data.meta.engine ?? data.meta.model ?? '?'} · ${data.meta.provider ?? data.meta.backend ?? '?'} · started ${clock(data.meta.startedAt)}`));
+    content.append(el('p', 'dim', `${data.traces.length} steps · left column is the conversation, anything to the right branched off it. Press i on a step for everything it carried.`));
 
-    if (data.feedback?.length) {
-        content.append(el('h3', null, 'Feedback'));
-        for (const vote of data.feedback) {
-            const card = el('div', `card ${vote.rating}`);
-            card.append(badge(vote.rating));
-            card.append(el('span', 'meta', ` turn ${vote.turn} · ${clock(vote.at)}`));
-            if (vote.note) card.append(el('p', null, vote.note));
-            content.append(card);
+    const stage = el('div', 'flow-stage');
+    const panel = el('aside', 'step-panel');
+    panel.append(el('p', 'dim', 'Pick a step to see what it carried.'));
+
+    const openPanel = (entry, parts) => {
+        panel.innerHTML = '';
+        panel.append(el('h4', null, entry.type));
+
+        for (const part of parts) {
+            const box = el('div', 'part');
+            box.append(el('span', 'part-title', part.title));
+            box.append(el('pre', null, part.body));
+            panel.append(box);
         }
-    }
+    };
 
-    if (data.episodes?.length) {
-        content.append(el('h3', null, `Turns (${data.episodes.length})`));
-        for (const episode of data.episodes) {
-            const card = el('div', 'card');
-            card.append(el('p', 'prompt', episode.prompt));
-            card.append(el('p', 'answer', episode.answer));
-            card.append(el('span', 'meta', `${clock(episode.at)} · ${ms(episode.durationMs)}`));
-            content.append(card);
-        }
-    }
+    drawFlow(data, stage, openPanel);
 
-    content.append(el('h3', null, `Trace (${data.traces.length} steps)`));
+    const split = el('div', 'flow-split');
+    split.append(stage, panel);
+    content.append(split);
+
+    const raw = el('details', 'raw');
+    raw.append(el('summary', null, `the same trace as a table (${data.traces.length} rows)`));
     const node = el('table', 'grid');
     for (const entry of data.traces) node.append(traceRow(entry));
-    content.append(node);
+    raw.append(node);
+    content.append(raw);
 }
 
 async function memoryView() {
     const facts = await get('/memory');
     content.innerHTML = '';
     content.append(el('h2', null, `Long term memory (${facts.length})`));
+
     if (!facts.length) content.append(el('p', 'dim', 'Nothing remembered yet. Agents write here with remember().'));
+
     for (const fact of facts) {
         const card = el('div', 'card');
         card.append(el('p', null, fact.text));
@@ -200,49 +369,71 @@ async function memoryView() {
     }
 }
 
+// ─── frame ──────────────────────────────────────────────────────────────────
+
 function nav() {
     sidebar.innerHTML = '';
-    const users = [...new Set(cache.map(item => item.user))];
 
-    const add = (label, target, extra) => {
-        const button = el('button', 'nav-item');
+    const add = (label, target, extra, tone) => {
+        const button = el('button', `nav-item ${tone ?? ''}`);
         button.append(el('strong', null, label));
         if (extra) button.append(el('span', 'meta', extra));
         button.onclick = () => show(target);
         sidebar.append(button);
     };
 
-    sidebar.append(el('h2', null, 'Views'));
-    add('Overview', { kind: 'overview' }, `${cache.length} sessions`);
+    add('System health', { kind: 'health' },
+        health ? `${health.builds.failed} build failure(s)` : '',
+        health?.builds.failed ? 'warn' : '');
+    add('Projects', { kind: 'plans' }, health ? `${health.builds.attempted} attempted` : '');
     add('Long term memory', { kind: 'memory' });
 
-    sidebar.append(el('h2', null, `Users (${users.length})`));
-    for (const user of users) {
-        const mine = cache.filter(item => item.user === user);
-        const bad = mine.filter(item => item.verdict === 'bad').length;
-        add(user, { kind: 'user', user }, `${mine.length} sessions${bad ? ` · ${bad} bad` : ''}`);
-    }
-}
+    sidebar.append(el('h2', null, `Sessions (${cache.length})`));
 
-async function userView(user) {
-    const mine = cache.filter(item => item.user === user);
-    content.innerHTML = '';
-    content.append(el('h2', null, user));
-    content.append(el('p', 'dim', `${mine.length} sessions · ${ms(mine.reduce((sum, item) => sum + (item.durationMs ?? 0), 0))} total`));
-    content.append(table(mine, ['User', 'Session', 'Agent', 'Engine', 'Turns', 'Duration', 'Feedback', 'Verdict']));
+    // Newest first, one line each: when, who, how long, how it went
+    for (const item of cache) {
+        const button = el('button', `session-item ${view.kind === 'session' && view.id === item.id ? 'chosen' : ''}`);
+
+        const top = el('div', 'session-top');
+        top.append(el('span', 'session-id', item.id.slice(0, 19).replace('T', ' ')));
+        top.append(badge(item.verdict));
+        button.append(top);
+
+        const foot = el('div', 'session-foot');
+        foot.append(el('span', 'session-user', item.user));
+        foot.append(el('span', 'meta', `${item.agent} · ${ms(item.durationMs)}`));
+        button.append(foot);
+
+        button.onclick = () => show({ kind: 'session', agent: item.agent, id: item.id });
+        sidebar.append(button);
+    }
 }
 
 async function show(next) {
     view = next ?? view;
-    cache = await get('/sessions');
-    live.textContent = `${cache.length} sessions · ${cache.filter(item => item.verdict === 'bad').length} need work`;
+
+    [cache, health] = await Promise.all([
+        get('/sessions').catch(() => cache),
+        get('/overview').catch(() => health),
+    ]);
+
+    live.textContent = health
+        ? `${cache.length} sessions · ${health.builds.built} tool(s) built · ${health.builds.failed} failed`
+        : `${cache.length} sessions`;
+
     nav();
 
     if (view.kind === 'session') return detail(view.agent, view.id);
+    if (view.kind === 'plans') return plansView();
     if (view.kind === 'memory') return memoryView();
     if (view.kind === 'user') return userView(view.user);
-    return overview();
+    if (view.kind === 'sessions') return sessionsView();
+    return healthView();
 }
 
 show();
-setInterval(() => show(), 5000);
+
+// A detail view holds open details elements, so only refresh the lists
+setInterval(() => {
+    if (view.kind === 'health' || view.kind === 'sessions') show();
+}, 8000);

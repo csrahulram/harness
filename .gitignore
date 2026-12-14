@@ -5,3 +5,4 @@ workspace
 backups
 dist
 .worktrees
+.evals

@@ -42,6 +42,7 @@ function card(id) {
 
 const LABEL = {
     start: 'Planning',
+    research: 'Researching',
     write: 'Writing code',
     check: 'Checking it compiles',
     test: 'Testing it',

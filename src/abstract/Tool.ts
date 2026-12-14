@@ -16,6 +16,9 @@ export type ToolContext = {
     signedIn: boolean;
     agent: string;
     session: string;
+    // How many messages deep the conversation is. A tool that must wait for
+    // the person to reply can check that this has moved on.
+    turn: number;
 };
 
 // `text` goes back to the model. `client` does not: it is an instruction for

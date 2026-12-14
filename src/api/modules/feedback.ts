@@ -1,5 +1,6 @@
 // Records how a turn went so weak sessions can be found later
 import type { Request, Response } from "express";
+import { SESSIONS } from "../../modules/Workspace.js";
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { current } from "./auth.js";
@@ -20,7 +21,7 @@ async function feedback(request: Request, response: Response) {
     }
 
     const safe = (value: string) => value.replace(/[^a-zA-Z0-9_.-]/g, "");
-    const dir = path.resolve("./workspace/sessions", safe(agent), safe(session));
+    const dir = path.join(SESSIONS, safe(agent), safe(session));
 
     try {
         await mkdir(dir, { recursive: true });

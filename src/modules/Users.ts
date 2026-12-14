@@ -3,8 +3,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import path from "node:path";
 
-const FILE = path.resolve("./workspace/users.json");
-const TOKENS = path.resolve("./workspace/tokens.json");
+import { USERS as FILE, TOKENS } from "./Workspace.js";
 const DAY = 24 * 60 * 60 * 1000;
 
 export type Relation = { who: string; relation: string };
