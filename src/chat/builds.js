@@ -4,41 +4,11 @@
 // turn's stream. It has its own long lived connection instead.
 const buildsPort = document.querySelector('meta[name="api-port"]')?.content ?? '5200';
 const buildsUrl = `http://${location.hostname}:${buildsPort}`;
-const buildsBox = document.getElementById('builds');
 
+// A build gets one card on the stage, held open for as long as it runs. It
+// is the one thing on this page that may not fade while you look away: the
+// person asked for a feature and is waiting to hear that it exists.
 const cards = new Map();
-
-function card(id) {
-    if (cards.has(id)) return cards.get(id);
-
-    const node = document.createElement('div');
-    node.className = 'build';
-
-    const head = document.createElement('div');
-    head.className = 'build-head';
-
-    const stage = document.createElement('span');
-    stage.className = 'build-stage';
-
-    const note = document.createElement('span');
-    note.className = 'build-note';
-
-    head.append(stage, note);
-
-    const track = document.createElement('div');
-    track.className = 'build-track';
-
-    const fill = document.createElement('div');
-    fill.className = 'build-fill';
-    track.append(fill);
-
-    node.append(head, track);
-    buildsBox.append(node);
-
-    const entry = { node, stage, note, fill };
-    cards.set(id, entry);
-    return entry;
-}
 
 const LABEL = {
     start: 'Planning',
@@ -52,19 +22,32 @@ const LABEL = {
 };
 
 function paint(step) {
-    const entry = card(step.build);
+    let card = cards.get(step.build);
 
-    entry.stage.textContent = LABEL[step.stage] ?? step.stage;
-    entry.note.textContent = step.note ?? '';
-    entry.fill.style.width = `${Math.max(2, Math.min(100, step.percent ?? 0))}%`;
+    if (!card) {
+        // Ten minutes, then the finish handler below shortens it
+        card = Apps.open({
+            action: 'show',
+            app: 'build',
+            title: LABEL[step.stage] ?? 'Building',
+            note: step.note ?? '',
+            percent: step.percent ?? 0,
+        }, { dwell: 600000, onGone: () => cards.delete(step.build) });
+        cards.set(step.build, card);
+    }
+
+    card.node.querySelector('.card-name').textContent = LABEL[step.stage] ?? step.stage;
+
+    const note = card.body.querySelector('p');
+    if (note) { note.textContent = ''; note.append(Stage.words(step.note ?? '')); }
+
+    const fill = card.body.querySelector('.track i');
+    if (fill) fill.style.width = `${Math.max(2, Math.min(100, step.percent ?? 0))}%`;
 
     if (step.done) {
-        entry.node.classList.add(step.ok ? 'ok' : 'bad');
-        // Leave the outcome up long enough to be read
-        setTimeout(() => {
-            entry.node.remove();
-            cards.delete(step.build);
-        }, 20000);
+        card.node.classList.toggle('card-error', !step.ok);
+        // The outcome is the part worth reading, so give it a proper while
+        card.leaveIn(step.ok ? 18000 : 30000);
     }
 }
 

@@ -51,6 +51,10 @@ function askPassword(name, note) {
 
 signinOpen.onclick = () => askPassword(null, null);
 
+// The password box is a popup a tool asked for, so it must be dismissable
+// without answering it. Guest mode is the default, not a consolation prize.
+document.getElementById('gate-close').onclick = () => { gate.hidden = true; document.getElementById('prompt')?.focus(); };
+
 // Same door, opened on the New person tab
 function openSignup(name) {
     setMode('signup');

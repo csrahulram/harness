@@ -1,38 +1,77 @@
-* {
-    box-sizing: border-box;
+/* An ephemeral surface.
+ *
+ * The page has two permanent things: the face and the place you type. Below
+ * them is the stage, which is empty most of the time. Answers arrive there as
+ * cards, are readable for as long as they take to read, then un-write
+ * themselves a word at a time and leave nothing behind.
+ *
+ * Almost all of this file is about that leaving. The arriving is easy. */
+
+:root {
+    --ink: #15161a;
+    --dim: #6b6f7a;
+    --faint: #9aa0ab;
+    --page: #f7f7f8;
+    --card: #ffffff;
+    --edge: #e4e5e9;
+    --accent: #2f6df6;
+    --warm: #c2410c;
+    --shadow: 0 1px 2px rgba(20, 22, 28, .05), 0 12px 32px -14px rgba(20, 22, 28, .22);
+    --round: 16px;
 }
 
-/* Beats the display rules below, which otherwise outrank the browser default for [hidden] */
-[hidden] {
-    display: none !important;
+* { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+html, body {
+    margin: 0;
+    height: 100%;
 }
 
 body {
-    margin: 0;
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: radial-gradient(circle at 50% 30%, #ffffff 0%, #eceef2 70%, #e2e5eb 100%);
-    color: #18181b;
-    font-family: "Segoe UI", system-ui, sans-serif;
-}
-
-main {
-    width: min(640px, 90vw);
+    background:
+        radial-gradient(900px 420px at 50% -8%, #ffffff 0%, rgba(255, 255, 255, 0) 70%),
+        var(--page);
+    color: var(--ink);
+    font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 24px;
 }
 
-.stage {
+/* With nothing on the stage there is nothing to scroll past, so the face and
+   the box sit in the middle of the screen. The moment a card appears the two
+   auto margins collapse and the pair rides back up to the top, where it
+   stays. One rule, both behaviours. */
+body.quiet #bar { margin-top: auto; }
+body.quiet #empty { margin-bottom: auto; }
+
+/* ---- the part that never moves ---------------------------------------- */
+
+#bar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    width: 100%;
+    max-width: 760px;
+    padding: 10px 20px 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    background: linear-gradient(var(--page) 78%, rgba(247, 247, 248, 0));
+}
+
+/* The face at its own size, with the depth it was drawn for: the layers sit
+   on separate planes and face.js tilts the whole head between them. */
+#face-slot {
     width: 240px;
     height: 240px;
     perspective: 760px;
 }
 
-.head {
+#face-slot .head {
     position: relative;
     width: 100%;
     height: 100%;
@@ -40,13 +79,13 @@ main {
     will-change: transform;
 }
 
-.layer {
+#face-slot .layer {
     position: absolute;
     inset: 0;
     transform-style: preserve-3d;
 }
 
-.layer svg {
+#face-slot svg {
     width: 100%;
     height: 100%;
     overflow: visible;
@@ -60,351 +99,675 @@ main {
     will-change: transform;
 }
 
-#jaw {
-    transform-origin: top center;
-}
-
-.ink {
-    fill: #0b0b0f;
-}
-
+/* The logo as it was drawn: everything that is not ink is plain white.
+   A tinted glass or a dark mouth reads as a different face. */
+.ink { fill: #0b0b0f; }
 .glass,
-.mouth-inner {
-    fill: #ffffff;
-}
-
-.glint {
-    fill: #ffffff;
-}
-
-.gloss {
-    fill: #ffffff;
-}
-
-#lip {
-    fill: #0b0b0f;
-}
-
-#prompt-form {
-    display: flex;
-    gap: 8px;
-    width: 100%;
-}
-
-#prompt {
-    flex: 1;
-    padding: 12px 16px;
-    border: 1px solid #d4d4d8;
-    border-radius: 8px;
-    font-size: 16px;
-    outline: none;
-    background: #fff;
-}
-
-#prompt:focus {
-    border-color: #18181b;
-}
-
-button {
-    padding: 12px 20px;
-    border: 0;
-    border-radius: 8px;
-    background: #18181b;
-    color: #fff;
-    font-size: 16px;
-    cursor: pointer;
-}
-
-button:disabled {
-    opacity: .5;
-    cursor: default;
-}
-
-#output {
-    width: 100%;
-    margin: 0;
-    min-height: 24px;
-    white-space: pre-wrap;
-    color: #52525b;
-    font-size: 15px;
-}
+.mouth-inner,
+.glint,
+.gloss { fill: #ffffff; }
+#lip { fill: #0b0b0f; }
 
 .gloss, .glass {
     transform-box: fill-box;
     transform-origin: center;
 }
 
-#jaw {
-    transform-origin: center top;
+#jaw { transform-origin: center top; }
+
+/* The speech bubble.
+ *
+ * It sits directly under the mouth with a tail pointing up at it, so the
+ * words read as coming from the face rather than from the page. There is
+ * only ever one: a new question takes the old one away.
+ */
+#say {
+    position: relative;
+    max-width: min(560px, 100%);
+    margin: -14px 0 2px;
+    padding: 14px 18px;
+    font-size: 15.5px;
+    text-align: center;
+    white-space: pre-wrap;
+    background: var(--card);
+    border: 1px solid var(--edge);
+    border-radius: 18px;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    transform: translateY(-6px) scale(.98);
+    transition: opacity .3s ease, transform .3s cubic-bezier(.2, .8, .3, 1);
 }
 
-#thread {
-    width: 100%;
+#say.here {
+    opacity: 1;
+    transform: none;
+}
+
+/* the tail, pointing back up at the mouth */
+#say::before {
+    content: "";
+    position: absolute;
+    top: -7px;
+    left: 50%;
+    width: 12px;
+    height: 12px;
+    background: var(--card);
+    border-left: 1px solid var(--edge);
+    border-top: 1px solid var(--edge);
+    transform: translateX(-50%) rotate(45deg);
+    border-radius: 2px 0 0 0;
+}
+
+#say.going {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translateY(-10px) scale(.97);
+    transition: opacity .45s ease, filter .45s ease, transform .45s ease;
+}
+
+/* Waiting: three dots breathing, so the pause is obviously a pause */
+#say.waiting { min-width: 86px; }
+
+.dots {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    height: 1.55em;
+}
+
+.dots i {
+    width: 7px;
+    height: 7px;
+    background: var(--faint);
+    border-radius: 50%;
+    animation: breathe 1.3s ease-in-out infinite;
+}
+
+.dots i:nth-child(2) { animation-delay: .18s; }
+.dots i:nth-child(3) { animation-delay: .36s; }
+
+@keyframes breathe {
+    0%, 60%, 100% { opacity: .25; transform: translateY(0); }
+    30% { opacity: .9; transform: translateY(-3px); }
+}
+
+#say.bad { border-color: #f3d2c4; color: var(--warm); }
+#say.bad::before { border-color: #f3d2c4; }
+
+/* Rating appears only while the bubble is held open under the pointer */
+#say .rate {
+    justify-content: center;
+    margin-top: 10px;
+    opacity: 0;
+    transition: opacity .2s;
+}
+
+#say:hover .rate { opacity: 1; }
+
+#prompt-form {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    max-height: 42vh;
-    overflow-y: auto;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
 }
 
-.bubble {
-    padding: 10px 14px;
-    border-radius: 12px;
-    font-size: 15px;
-    white-space: pre-wrap;
-    max-width: 85%;
-}
-
-.bubble.user {
-    align-self: flex-end;
-    background: #18181b;
-    color: #fff;
-}
-
-.bubble.agent {
-    align-self: flex-start;
-    background: #fff;
-    border: 1px solid #e4e4e7;
-}
-
-.bubble.error {
-    align-self: flex-start;
-    background: #fef2f2;
-    color: #b91c1c;
-}
-
-#clear {
-    background: #e4e4e7;
-    color: #18181b;
-}
-
-.thinking {
-    align-self: flex-start;
-    max-width: 85%;
-    font-size: 13px;
-    color: #a1a1aa;
-}
-
-.thinking summary {
-    cursor: pointer;
-}
-
-.thinking pre {
-    margin: 6px 0 0;
-    padding: 10px;
-    border-radius: 8px;
-    background: #f4f4f5;
-    white-space: pre-wrap;
-    font-size: 12px;
-}
-
-#output {
-    color: #a1a1aa;
-    font-size: 12px;
-}
-
-.rate {
-    display: flex;
-    gap: 6px;
-    align-self: flex-start;
-    margin-top: -2px;
-}
-
-.rate button {
-    padding: 4px 10px;
+#prompt {
+    width: 100%;
+    padding: 13px 18px;
+    font: inherit;
+    font-size: 15.5px;
+    color: var(--ink);
+    background: var(--card);
+    border: 1px solid var(--edge);
     border-radius: 999px;
-    background: #f4f4f5;
-    color: #52525b;
-    font-size: 12px;
+    box-shadow: var(--shadow);
+    outline: none;
+    transition: border-color .15s, box-shadow .15s;
 }
 
-.rate button:disabled {
-    opacity: .45;
+#prompt:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 4px rgba(47, 109, 246, .12);
 }
 
-.rate button.chosen {
-    background: #18181b;
+/* The microphone sits under the box, on its own, because it is the other way
+   in rather than the confirm button for this one. Enter still sends. */
+#send {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    padding: 0;
     color: #fff;
+    background: var(--ink);
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: var(--shadow);
+    transition: background .18s, transform .08s, box-shadow .18s;
+}
+
+#send svg {
+    width: 21px;
+    height: 21px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+}
+
+#send svg rect { fill: currentColor; stroke: none; }
+
+#send:hover { transform: translateY(-1px); }
+#send:active { transform: translateY(0); }
+#send:disabled { opacity: .4; cursor: default; transform: none; }
+
+/* Voice is off until a speech model runs on this machine. Say that in the
+   icon rather than only in a tooltip nobody hovers. */
+#send.off {
+    position: relative;
+    background: #b9bdc6;
     opacity: 1;
 }
 
-#gate {
+#send.off::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 11px;
+    width: 2px;
+    height: 24px;
+    background: #fff;
+    border-radius: 2px;
+    transform: translateX(-50%) rotate(45deg);
+}
+
+/* Listening: a soft pulse, so it is obvious the room is being heard */
+#send.hearing {
+    background: var(--warm);
+    box-shadow: 0 0 0 0 rgba(194, 65, 12, .45);
+    animation: hearing 1.5s ease-out infinite;
+}
+
+@keyframes hearing {
+    0% { box-shadow: 0 0 0 0 rgba(194, 65, 12, .45); }
+    70% { box-shadow: 0 0 0 14px rgba(194, 65, 12, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(194, 65, 12, 0); }
+}
+
+#bar-tools {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding-left: 4px;
+    font-size: 12.5px;
+}
+
+.link {
+    padding: 0;
+    font: inherit;
+    color: var(--dim);
+    background: none;
+    border: 0;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-color: var(--edge);
+}
+
+.link:hover { color: var(--accent); text-decoration-color: currentColor; }
+
+.dim { color: var(--dim); }
+
+/* ---- the stage -------------------------------------------------------- */
+
+#stage {
     width: 100%;
-    max-width: 320px;
+    max-width: 760px;
+    padding: 4px 20px 80px;
     display: flex;
     flex-direction: column;
     gap: 12px;
 }
 
-#gate-tabs {
+#empty {
+    max-width: 760px;
+    margin: 18vh auto 0;
+    padding: 0 20px;
+    font-size: 13.5px;
+    text-align: center;
+    opacity: .75;
+    transition: opacity .4s, height .4s, margin .4s;
+}
+
+/* It must give its space back too, or the stage sits below a hole */
+#empty.away {
+    opacity: 0;
+    height: 0;
+    margin: 0;
+    overflow: hidden;
+}
+
+/* ---- a card ----------------------------------------------------------- */
+
+.card {
+    position: relative;
+    overflow: hidden;
+    background: var(--card);
+    border: 1px solid var(--edge);
+    border-radius: var(--round);
+    box-shadow: var(--shadow);
+
+    /* arriving */
+    opacity: 0;
+    transform: translateY(10px) scale(.985);
+    transition: opacity .34s ease, transform .34s cubic-bezier(.2, .8, .3, 1);
+}
+
+.card.here {
+    opacity: 1;
+    transform: none;
+}
+
+/* leaving: the card lifts, loses focus and is gone */
+.card.going {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translateY(-14px) scale(.97);
+    transition: opacity .5s ease, filter .5s ease, transform .5s ease;
+    pointer-events: none;
+}
+
+.card > header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px 0;
+}
+
+.card-name {
+    flex: 1;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--faint);
+}
+
+.card-keep,
+.card-close {
+    padding: 2px 8px;
+    font: inherit;
+    font-size: 11px;
+    color: var(--faint);
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity .18s, color .15s, border-color .15s;
+}
+
+.card:hover .card-keep,
+.card:hover .card-close,
+.card:focus-within .card-keep,
+.card:focus-within .card-close { opacity: 1; }
+
+.card-keep:hover { color: var(--accent); border-color: var(--edge); }
+.card-close:hover { color: var(--warm); border-color: var(--edge); }
+
+.card.kept { border-color: #c9d8fb; }
+.card.kept .card-keep { opacity: 1; color: var(--accent); border-color: #c9d8fb; }
+.card.kept .card-life { display: none; }
+
+.card-body {
+    padding: 8px 14px 16px;
+}
+
+/* the word-by-word un-writing */
+.word {
+    display: inline-block;
+    transition: opacity .42s ease, filter .42s ease, transform .42s ease;
+}
+
+.word.gone {
+    opacity: 0;
+    filter: blur(3px);
+    transform: translateY(-5px);
+}
+
+/* how long is left, drawn as a thread along the bottom edge */
+.card-life {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 2px;
+    width: 100%;
+    background: linear-gradient(90deg, var(--accent), #8fb0fb);
+    transform-origin: left;
+    transform: scaleX(1);
+    opacity: .5;
+}
+
+.card-life.running {
+    animation: drain var(--remaining, 8000ms) linear forwards;
+}
+
+@keyframes drain {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+}
+
+/* ---- what goes inside the apps ---------------------------------------- */
+
+.said {
+    margin: 0;
+    font-size: 15.5px;
+    white-space: pre-wrap;
+}
+
+.big {
+    font-size: 40px;
+    font-weight: 600;
+    letter-spacing: -.02em;
+    font-variant-numeric: tabular-nums;
+}
+
+.under {
+    margin-top: 2px;
+    font-size: 13px;
+    color: var(--dim);
+}
+
+.row {
+    display: flex;
+    gap: 14px;
+    padding: 6px 0;
+    border-bottom: 1px solid #f1f2f4;
+}
+
+.row:last-child { border-bottom: 0; }
+
+.row-key {
+    flex: 0 0 34%;
+    font-size: 13px;
+    color: var(--dim);
+}
+
+.row-value {
+    flex: 1;
+    font-size: 14px;
+}
+
+.links {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.links li { padding: 7px 0; border-bottom: 1px solid #f1f2f4; }
+.links li:last-child { border-bottom: 0; }
+.links a { color: var(--accent); text-decoration: none; font-weight: 500; }
+.links a:hover { text-decoration: underline; }
+.links p { margin: 2px 0 0; font-size: 12.5px; }
+
+.track {
+    margin-top: 10px;
+    height: 5px;
+    background: #eef0f3;
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.track i {
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), #8fb0fb);
+    border-radius: 999px;
+    transition: width .45s ease;
+}
+
+.card-error { border-color: #f3d2c4; }
+.card-error .card-name { color: var(--warm); }
+
+/* a card can carry its own rating strip */
+.rate {
     display: flex;
     gap: 6px;
+    margin-top: 12px;
+}
+
+.rate button {
+    padding: 3px 11px;
+    font: inherit;
+    font-size: 11.5px;
+    color: var(--dim);
+    background: #f4f5f7;
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.rate button:hover { background: #e9ebef; color: var(--ink); }
+.rate button.chosen { background: var(--ink); color: #fff; }
+.rate button:disabled { opacity: .5; cursor: default; }
+
+.thinking {
+    margin-top: 10px;
+    font-size: 12.5px;
+    color: var(--faint);
+}
+
+.thinking summary { cursor: pointer; }
+.thinking pre { margin: 6px 0 0; white-space: pre-wrap; font: inherit; }
+
+/* ---- the drawer: the conversation, only when asked for ----------------- */
+
+#drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    width: min(420px, 92vw);
+    height: 100%;
+    background: var(--card);
+    border-left: 1px solid var(--edge);
+    box-shadow: -24px 0 60px -30px rgba(20, 22, 28, .4);
+    animation: slide .28s cubic-bezier(.2, .8, .3, 1);
+}
+
+@keyframes slide {
+    from { transform: translateX(100%); }
+    to { transform: none; }
+}
+
+#drawer > header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 16px 18px;
+    border-bottom: 1px solid var(--edge);
+}
+
+#drawer > header strong { flex: 1; font-size: 14px; }
+#drawer-note { font-size: 12px; }
+
+#thread {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 18px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.bubble {
+    max-width: 92%;
+    padding: 9px 13px;
+    font-size: 14px;
+    border-radius: 14px;
+    white-space: pre-wrap;
+}
+
+.bubble.user {
+    align-self: flex-end;
+    color: #fff;
+    background: var(--ink);
+    border-bottom-right-radius: 5px;
+}
+
+.bubble.agent {
+    align-self: flex-start;
+    background: #f3f4f6;
+    border-bottom-left-radius: 5px;
+}
+
+.bubble.error {
+    align-self: flex-start;
+    color: var(--warm);
+    background: #fdf1ec;
+}
+
+/* ---- the sign-in popup: absent until a tool asks for it ---------------- */
+
+#gate {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    z-index: 80;
+    width: min(340px, 92vw);
+    padding: 22px;
+    transform: translate(-50%, -50%);
+    background: var(--card);
+    border: 1px solid var(--edge);
+    border-radius: 20px;
+    box-shadow: 0 30px 70px -24px rgba(20, 22, 28, .45);
+    animation: pop .22s cubic-bezier(.2, .9, .3, 1);
+}
+
+@keyframes pop {
+    from { opacity: 0; transform: translate(-50%, -46%) scale(.96); }
+    to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+#gate-tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 14px;
+    padding: 3px;
+    background: #f2f3f5;
+    border-radius: 999px;
 }
 
 .tab {
     flex: 1;
-    padding: 8px 10px;
-    border-radius: 8px;
-    background: #ececf0;
-    color: #52525b;
-    font-size: 14px;
+    padding: 7px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--dim);
+    background: none;
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
 }
 
 .tab.active {
-    background: #18181b;
-    color: #fff;
+    color: var(--ink);
+    background: var(--card);
+    box-shadow: var(--shadow);
 }
 
 #auth-form {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 9px;
 }
 
 #auth-form input {
-    padding: 11px 14px;
-    border: 1px solid #d4d4d8;
-    border-radius: 8px;
-    font-size: 15px;
+    padding: 10px 13px;
+    font: inherit;
+    background: #fafafb;
+    border: 1px solid var(--edge);
+    border-radius: 11px;
     outline: none;
 }
 
-#auth-form input:focus {
-    border-color: #18181b;
+#auth-form input:focus { border-color: var(--accent); background: var(--card); }
+
+#auth-go {
+    padding: 10px;
+    font: inherit;
+    font-weight: 600;
+    color: #fff;
+    background: var(--ink);
+    border: 0;
+    border-radius: 11px;
+    cursor: pointer;
 }
 
 #auth-note {
-    margin: 0;
-    min-height: 18px;
-    color: #b91c1c;
-    font-size: 13px;
-    text-align: center;
+    margin: 10px 0 0;
+    font-size: 12.5px;
+    color: var(--warm);
+    min-height: 1em;
 }
 
-#who {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    font-size: 14px;
-    color: #52525b;
+#gate-close {
+    display: block;
+    margin: 12px auto 0;
+    font-size: 12.5px;
 }
 
-#who-name {
-    font-weight: 600;
-    color: #18181b;
+/* ---- the household dialog --------------------------------------------- */
+
+#relations {
+    width: min(420px, 92vw);
+    padding: 22px;
+    border: 1px solid var(--edge);
+    border-radius: 18px;
+    box-shadow: 0 30px 70px -24px rgba(20, 22, 28, .45);
 }
 
-.link {
-    padding: 0;
-    background: none;
-    color: #71717a;
-    font-size: 13px;
-    text-decoration: underline;
-}
-
-dialog#relations {
-    border: 1px solid #e4e4e7;
-    border-radius: 12px;
-    padding: 20px;
-    min-width: 320px;
-}
-
-dialog#relations h3 {
-    margin: 0 0 4px;
-}
-
-dialog .dim {
-    margin: 0 0 12px;
-    color: #71717a;
-    font-size: 13px;
-}
-
-.relation {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 7px 10px;
-    margin-bottom: 5px;
-    border-radius: 7px;
-    background: #f4f4f5;
-    font-size: 14px;
-}
-
-.relation button {
-    padding: 0 6px;
-    background: none;
-    color: #a1a1aa;
-    font-size: 16px;
-}
+#relations::backdrop { background: rgba(20, 22, 28, .3); }
+#relations h3 { margin: 0 0 4px; font-size: 16px; }
+#relations p { margin: 0 0 14px; font-size: 13px; }
 
 .relation-add {
     display: flex;
     gap: 6px;
-    margin: 10px 0;
+    margin-top: 12px;
 }
 
 .relation-add input {
     flex: 1;
     min-width: 0;
-    padding: 8px 10px;
-    border: 1px solid #d4d4d8;
-    border-radius: 7px;
-    font-size: 14px;
+    padding: 8px 11px;
+    font: inherit;
+    border: 1px solid var(--edge);
+    border-radius: 10px;
 }
 
+.relation-add button,
 #relations-close {
-    width: 100%;
+    padding: 8px 14px;
+    font: inherit;
+    color: #fff;
+    background: var(--ink);
+    border: 0;
+    border-radius: 10px;
+    cursor: pointer;
 }
 
-/* A build running in the background */
-#builds {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+#relations-close { margin-top: 16px; width: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+    .card, .card.going, .word, #drawer, #gate { animation: none !important; transition-duration: .01ms !important; }
 }
 
-.build {
-    padding: 10px 14px;
-    border: 1px solid #e4e4e7;
-    border-radius: 12px;
-    background: #fff;
-    font-size: 13px;
-    color: #52525b;
-}
-
-.build-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 7px;
-}
-
-.build-stage {
-    font-weight: 600;
-    color: #18181b;
-}
-
-.build-track {
-    height: 5px;
-    border-radius: 999px;
-    background: #ececf0;
-    overflow: hidden;
-}
-
-.build-fill {
-    height: 100%;
-    width: 0;
-    border-radius: 999px;
-    background: #18181b;
-    transition: width .5s ease;
-}
-
-.build.ok .build-fill {
-    background: #16a34a;
-}
-
-.build.bad .build-fill {
-    background: #b91c1c;
+@media (max-width: 560px) {
+    #face-slot { width: 168px; height: 168px; }
+    #bar-tools { flex-wrap: wrap; gap: 10px; }
 }
