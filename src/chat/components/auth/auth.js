@@ -1,6 +1,4 @@
 // Signs a household member in and keeps their profile in step
-const authPort = document.querySelector('meta[name="api-port"]')?.content ?? '5200';
-const authUrl = `http://${location.hostname}:${authPort}`;
 
 const gate = document.getElementById('gate');
 const who = document.getElementById('who');
@@ -111,7 +109,7 @@ authForm.addEventListener('submit', async event => {
     authGo.disabled = true;
 
     try {
-        const response = await fetch(`${authUrl}/api/${mode}`, {
+        const response = await fetch(`${Api.url}/api/${mode}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -133,7 +131,7 @@ authForm.addEventListener('submit', async event => {
 });
 
 document.getElementById('signout').onclick = async () => {
-    await fetch(`${authUrl}/api/signout`, { method: 'POST', headers: Session.headers() }).catch(() => {});
+    await fetch(`${Api.url}/api/signout`, { method: 'POST', headers: Session.headers() }).catch(() => {});
     signedOut();
 };
 
@@ -158,7 +156,7 @@ function drawRelations() {
 }
 
 async function saveRelations(list) {
-    const response = await fetch(`${authUrl}/api/profile`, {
+    const response = await fetch(`${Api.url}/api/profile`, {
         method: 'POST',
         headers: Session.headers(),
         body: JSON.stringify({ relations: list }),
@@ -181,7 +179,7 @@ document.getElementById('rel-add').onclick = () => {
 async function resume() {
     if (!Session.token) return signedOut();
 
-    const response = await fetch(`${authUrl}/api/me`, { headers: Session.headers() });
+    const response = await fetch(`${Api.url}/api/me`, { headers: Session.headers() });
     if (!response.ok) return signedOut();
 
     const data = await response.json();

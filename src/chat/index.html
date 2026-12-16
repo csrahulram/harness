@@ -143,11 +143,22 @@
     <pre id="output" hidden></pre>
     <div id="builds" hidden></div>
 
-    <script src="face.js"></script>
-    <script src="apps.js"></script>
-    <script src="auth.js"></script>
+    <!-- Shared first, then each component, then the module that wires them.
+         Plain scripts in order: no bundler stands between this file and the
+         browser, and a reload is the whole of the build. -->
+    <script src="services/api.js"></script>
+    <script src="services/state.js"></script>
+
+    <script src="components/face/face.js"></script>
+    <script src="components/stage/stage.js"></script>
+    <script src="components/auth/auth.js"></script>
+    <script src="components/rating/rating.js"></script>
+    <script src="components/bubble/bubble.js"></script>
+    <script src="components/thread/thread.js"></script>
+    <script src="components/prompt/prompt.js"></script>
+    <script src="components/builds/builds.js"></script>
+
     <script src="index.js"></script>
-    <script src="builds.js"></script>
 </body>
 
 </html>

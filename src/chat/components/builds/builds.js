@@ -2,8 +2,6 @@
 //
 // A build outlives the turn that asked for it, so it cannot report on that
 // turn's stream. It has its own long lived connection instead.
-const buildsPort = document.querySelector('meta[name="api-port"]')?.content ?? '5200';
-const buildsUrl = `http://${location.hostname}:${buildsPort}`;
 
 // A build gets one card on the stage, held open for as long as it runs. It
 // is the one thing on this page that may not fade while you look away: the
@@ -53,9 +51,9 @@ function paint(step) {
 
 // EventSource cannot carry an Authorization header, so the token rides in the
 // query string. It is the same token the rest of the page already holds.
-function listen() {
+function watch() {
     const token = window.Session?.token;
-    const source = new EventSource(`${buildsUrl}/api/progress${token ? `?token=${encodeURIComponent(token)}` : ''}`);
+    const source = new EventSource(`${Api.url}/api/progress${token ? `?token=${encodeURIComponent(token)}` : ''}`);
 
     source.onmessage = message => {
         try {
@@ -73,10 +71,10 @@ function listen() {
     return source;
 }
 
-let stream = listen();
+let stream = watch();
 
 // Signing in changes who the builds belong to
 window.addEventListener('harness-signin', () => {
     stream.close();
-    stream = listen();
+    stream = watch();
 });
