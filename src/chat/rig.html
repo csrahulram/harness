@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="api-port" content="5200">
+    <title>Face rig</title>
+
+    <!--
+        The logo, with every point in it on a handle.
+
+        Drag points until the face is doing what you want, then record that as
+        an expression. What gets stored is not a new drawing — it is the list
+        of points that moved and how far. The face then animates from neutral
+        to that by walking the points there, which is the same thing a blend
+        shape does.
+
+        Because every expression is the original artwork with moved points,
+        two of them can be mixed and a third face comes out that nobody drew.
+    -->
+    <link rel="stylesheet" href="rig.css">
+</head>
+
+<body>
+    <main>
+        <section id="stage">
+            <!-- The same drawing as the chat page, at a size you can work at.
+                 Filled in from index.html on load, so there is one copy of
+                 the artwork and this cannot drift from it. -->
+            <svg id="face" viewBox="0 0 500 500">
+                <g id="art"></g>
+                <g id="handles"></g>
+                <rect id="marquee" hidden />
+                <circle id="reach" hidden />
+            </svg>
+
+            <p id="hint" class="note">
+                <b>Drag</b> a point &middot; <b>drag the background</b> to select several &middot;
+                <b>shift</b> adds &middot; <b>arrows</b> nudge, <b>shift</b> for ten<br>
+                <b>Wheel</b> to zoom &middot; <b>space-drag</b> or <b>middle-drag</b> to pan &middot;
+                <b>F</b> frames the selection &middot; <b>0</b> fits &middot; <b>Ctrl&#8209;Z</b> undoes
+            </p>
+        </section>
+
+        <aside id="panel">
+            <header>
+                <h1>Face rig</h1>
+                <p class="note" id="count"></p>
+            </header>
+
+            <h2>Rigged parts</h2>
+            <div id="parts" class="chips"></div>
+
+            <div class="row">
+                <label><input type="checkbox" id="mirror" checked> Mirror left and right</label>
+            </div>
+
+            <div class="row">
+                <label><input type="checkbox" id="points" checked> Show points <span class="key">H</span></label>
+            </div>
+
+            <div class="row">
+                <label><input type="checkbox" id="anchors" checked> Curve points only</label>
+            </div>
+            <p class="note">Every curve has a point it passes through and one or two
+                that only pull it. Showing just the first halves the handles; the
+                others still come along when you drag.</p>
+
+            <div class="row">
+                <label>Zoom <span id="zoom-value">100%</span></label>
+                <button type="button" id="fit" class="quiet">Fit</button>
+            </div>
+
+            <hr>
+
+            <h2>Pull nearby</h2>
+            <div class="row">
+                <label for="reach-range">Reach <span id="reach-value">off</span></label>
+                <input id="reach-range" type="range" min="0" max="200" step="2" value="0">
+            </div>
+            <p class="note">How far a move carries to the points around it, falling
+                off with distance. Dragging one point on a lip takes the rest of the
+                lip with it, so the curve stays a curve.</p>
+
+            <hr>
+
+            <h2>Expressions</h2>
+            <div id="faces" class="list"></div>
+
+            <div class="row">
+                <input id="name" type="text" placeholder="Name this face" autocomplete="off">
+                <button type="button" id="record">Record</button>
+            </div>
+
+            <div class="row" id="weight-row" hidden>
+                <label for="weight">Blend <span id="weight-value">100</span>%</label>
+                <input id="weight" type="range" min="0" max="100" value="100">
+            </div>
+
+            <div class="row">
+                <button type="button" id="neutral" class="quiet">Back to neutral</button>
+                <button type="button" id="play" class="quiet">Play</button>
+            </div>
+
+            <hr>
+
+            <h2>Timeline</h2>
+            <p class="note">A take is a few shapes and the times they happen at.
+                Move the playhead, shape the face, press Key. Between two keys the
+                face is the two of them mixed.</p>
+
+            <div id="track"></div>
+
+            <div class="row">
+                <label for="head-range">At <span id="head-value">0ms</span></label>
+                <input id="head-range" type="range" min="0" max="1600" step="10" value="0">
+            </div>
+
+            <div class="row">
+                <button type="button" id="key">Key</button>
+                <button type="button" id="play-take">Play</button>
+                <button type="button" id="new-take" class="quiet">New</button>
+            </div>
+
+            <div class="row">
+                <label for="take-length">Length</label>
+                <input id="take-length" type="number" min="200" max="20000" step="100" value="1600">
+                <span class="note">ms</span>
+            </div>
+
+            <div id="takes" class="list"></div>
+
+            <div class="row">
+                <input id="take-name" type="text" placeholder="Name this take" autocomplete="off">
+                <button type="button" id="save-take">Keep</button>
+            </div>
+
+            <hr>
+
+            <div class="row">
+                <button type="button" id="save">Save to workspace</button>
+                <button type="button" id="undo" class="quiet">Undo</button>
+            </div>
+            <p class="note" id="said"></p>
+        </aside>
+    </main>
+
+    <script src="components/face/morph.js"></script>
+    <script src="rig.js"></script>
+</body>
+
+</html>

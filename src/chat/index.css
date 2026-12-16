@@ -136,16 +136,30 @@ body.quiet #stage { padding-bottom: 0; }
    A tinted glass or a dark mouth reads as a different face. */
 .ink { fill: #0b0b0f; }
 .glass,
-.mouth-inner,
 .glint,
 .gloss { fill: #ffffff; }
-#lip { fill: #0b0b0f; }
+
+/* The mouth is generated, not drawn, so its outline is a stroke rather than
+   a second path traced around the first. That is what lets the shape change
+   sixty times a second without the outline having to be redrawn to match. */
+.mouth {
+    fill: #ffffff;
+    stroke: #0b0b0f;
+    stroke-width: 13;
+    stroke-linejoin: round;
+}
+
+/* The closed-eye line. Filled, not stroked: it tapers to a point at each
+   corner, and a stroke of even width cannot taper. */
+.lash { fill: #0b0b0f; }
 
 .gloss, .glass {
     transform-box: fill-box;
     transform-origin: center;
 }
 
+/* The jaw group no longer scales — the mouth changes shape instead — but
+   it still carries the mouth, so it keeps its place in the 3D stack. */
 #jaw { transform-origin: center top; }
 
 /* The speech bubble.

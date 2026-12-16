@@ -1,0 +1,212 @@
+/* The rig bench. Plain on purpose: the only thing worth looking at is the
+   face and the handles on it. */
+
+:root {
+    --page: #f3f4f6;
+    --card: #ffffff;
+    --ink: #15161a;
+    --dim: #6b6e78;
+    --edge: #dcdee4;
+    --on: #2f6df6;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+
+body {
+    background: var(--page);
+    color: var(--ink);
+    font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; height: 100%; }
+
+/* ---- the face --------------------------------------------------------- */
+
+#stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 20px;
+    /* A grid, so a point nudged off true is visible */
+    background:
+        linear-gradient(rgba(0, 0, 0, .04) 1px, transparent 1px) 0 0 / 100% 25px,
+        linear-gradient(90deg, rgba(0, 0, 0, .04) 1px, transparent 1px) 0 0 / 25px 100%,
+        var(--card);
+}
+
+#face {
+    width: min(78vh, 100%);
+    aspect-ratio: 1;
+    touch-action: none;
+    cursor: crosshair;
+}
+
+/* The drawing, as the chat page styles it */
+.ink { fill: #0b0b0f; }
+.glass, .mouth-inner, .glint, .gloss { fill: #ffffff; }
+#lip { fill: #0b0b0f; }
+
+/* A rigged path gets a faint outline, so you can tell what is draggable
+   from what is scenery before you touch anything. */
+[data-part] { outline: none; }
+
+.handle {
+    fill: #ffffff;
+    stroke: var(--on);
+    stroke-width: 1.6;
+    cursor: grab;
+    vector-effect: non-scaling-stroke;
+}
+
+.handle:hover { fill: var(--on); }
+.handle.on { fill: var(--on); stroke: #15306b; }
+
+/* A control point is not a place on the curve, so it is drawn as something
+   lesser: smaller, hollow, and in a colour that does not invite a click. */
+.handle.control {
+    fill: #ffffff;
+    stroke: #9aa0ad;
+    stroke-dasharray: 2 2;
+}
+
+.handle.control.on { fill: #9aa0ad; stroke: #5b6170; }
+
+/* Panning: the cursor says what the space bar has done before you drag. */
+#face.ready-to-pan { cursor: grab; }
+#face.ready-to-pan .handle { pointer-events: none; }
+#face.panning { cursor: grabbing; }
+
+/* The reach, while a move is happening or the slider is being set. */
+#reach {
+    fill: rgba(47, 109, 246, .07);
+    stroke: var(--on);
+    stroke-width: 1;
+    stroke-dasharray: 6 4;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+}
+
+#marquee {
+    fill: rgba(47, 109, 246, .1);
+    stroke: var(--on);
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+    pointer-events: none;
+}
+
+/* ---- the panel -------------------------------------------------------- */
+
+#panel {
+    overflow-y: auto;
+    padding: 20px;
+    background: var(--card);
+    border-left: 1px solid var(--edge);
+}
+
+h1 { margin: 0; font-size: 17px; }
+h2 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+.note { margin: 4px 0 12px; font-size: 12px; color: var(--dim); }
+hr { margin: 18px 0; border: 0; border-top: 1px solid var(--edge); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+
+button {
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--ink);
+    background: var(--page);
+    border: 1px solid var(--edge);
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+button:hover { border-color: #c2c5cd; }
+button.on { color: #fff; background: var(--ink); border-color: var(--ink); }
+button.quiet { color: var(--dim); background: none; }
+
+.row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.row label { font-size: 12.5px; color: var(--dim); white-space: nowrap; }
+
+input[type="text"] {
+    flex: 1;
+    min-width: 0;
+    padding: 7px 11px;
+    font: inherit;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+    outline: none;
+}
+
+input[type="text"]:focus { border-color: var(--on); }
+input[type="range"] { flex: 1; }
+
+.list { margin-bottom: 12px; }
+
+.face-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0;
+}
+
+.face-row button:first-child { flex: 1; text-align: left; }
+.face-row .note { margin: 0; white-space: nowrap; }
+
+@media (max-width: 860px) {
+    main { grid-template-columns: 1fr; height: auto; }
+    #panel { border-left: 0; border-top: 1px solid var(--edge); }
+}
+
+
+/* ---- the timeline ----------------------------------------------------- */
+
+#track {
+    position: relative;
+    height: 26px;
+    margin-bottom: 10px;
+    background: var(--page);
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+}
+
+/* A key sits at its own time along the track, so the spacing is the timing. */
+.mark {
+    position: absolute;
+    top: 4px;
+    width: 10px;
+    height: 16px;
+    padding: 0;
+    background: var(--on);
+    border: 1px solid #1d4ed8;
+    border-radius: 3px;
+    transform: translateX(-50%) rotate(45deg);
+    cursor: pointer;
+}
+
+.mark:hover { background: #1d4ed8; }
+
+/* A key holding neutral: the start and end of every take, and worth telling
+   apart from one that actually holds a shape. */
+.mark.empty { background: var(--card); border-color: #9aa0ad; }
+
+input[type="number"] {
+    width: 84px;
+    padding: 6px 8px;
+    font: inherit;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+}
+
+.key {
+    padding: 1px 5px;
+    font: 11px ui-monospace, Consolas, monospace;
+    color: var(--dim);
+    background: var(--page);
+    border: 1px solid var(--edge);
+    border-radius: 4px;
+}

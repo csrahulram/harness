@@ -9,6 +9,7 @@ import { signup, signin, signout, me, profile, household, identify } from "./mod
 import history from "./modules/history.js";
 import status from "./modules/status.js";
 import queue from "./modules/queue.js";
+import faces from "./modules/faces.js";
 import corsAll from "./modules/cors.js";
 import { sessions, session, memory } from "./modules/store.js";
 
@@ -28,6 +29,10 @@ api.post("/profile", profile);
 api.post("/identify", identify);
 api.get("/progress", progress);
 api.get("/queue", queue);
+
+// The expressions the face can wear, authored in rig.html
+api.get("/faces", faces.get);
+api.put("/faces", faces.put);
 api.get("/overview", overview);
 api.get("/plans", plans);
 api.post("/generate", generate);

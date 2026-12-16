@@ -1,18 +1,23 @@
 // Drives the logo face: pointer tracking, blinking, visemes and chat expressions
+// A mood is a set of expression weights, plus the head's own orientation.
+//
+// The expressions are not in this file and not in any file: they are drawn,
+// by dragging the logo's own points about in rig.html, and they live in the
+// workspace. A name here that nobody has recorded yet simply has no effect —
+// the face stays neutral and the page still works, which is what lets the
+// two be built in either order.
+//
+// Weights add, so a mood can be mostly one thing and a little of another
+// without that combination having been drawn.
 const MOODS = {
-    idle: { brow: 0, twist: 0, squint: 1, open: .92, wide: 1, tilt: 0 },
-    listening: { brow: -8, twist: -3, squint: 1.07, open: .98, wide: 1.02, tilt: -3 },
-    // Thinking is carried by the brows and the eyes. The mouth stays as it
-    // is: squashing the jaw while a balloon hangs off it made the whole face
-    // look crushed, and a closed mouth is not what thinking looks like anyway.
-    thinking: { brow: 4, twist: 9, squint: .7, open: .92, wide: 1, tilt: 7 },
-    talking: { brow: -4, twist: -2, squint: 1, open: .8, wide: 1, tilt: 0 },
-    happy: { brow: -10, twist: -6, squint: .88, open: 1.08, wide: 1.05, tilt: 0 },
-    confused: { brow: 7, twist: 14, squint: .85, open: .45, wide: .9, tilt: -9 },
+    idle: { wear: {}, brow: 0, twist: 0, tilt: 0 },
+    listening: { wear: { attentive: 1 }, brow: -3, twist: -2, tilt: -3 },
+    thinking: { wear: { thinking: 1 }, brow: 2, twist: 4, tilt: 7 },
+    talking: { wear: { talking: .7 }, brow: -2, twist: -1, tilt: 0 },
+    happy: { wear: { happy: 1 }, brow: -5, twist: -3, tilt: 0 },
+    confused: { wear: { confused: 1 }, brow: 3, twist: 6, tilt: -9 },
+    wink: { wear: { happy: .6, wink: 1 }, brow: -4, twist: -2, tilt: -2 },
 };
-
-const WIDE = "aeAE";
-const ROUND = "ouwOUW";
 
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -22,10 +27,36 @@ const pupils = [...document.querySelectorAll('.pupil')];
 const brows = [...document.querySelectorAll('.brow')];
 const glosses = [...document.querySelectorAll('.gloss')];
 const glass = [...document.querySelectorAll('.glass')];
-const jaw = document.getElementById('jaw');
 
-const now = { rx: 0, ry: 0, px: 0, py: 0, brow: 0, twist: 0, open: .92, wide: 1, squint: 1, lid: 1, tilt: 0 };
+// Every part of the face an expression may move, read from the drawing.
+// The names live on the paths themselves, so this and the rig editor cannot
+// disagree about what a part is called.
+const rigged = Morph.rig(Object.fromEntries(
+    [...document.querySelectorAll('#head [data-part]')].map(element => [element.dataset.part, element]),
+));
+for (const [name, part] of Object.entries(rigged)) part.name = name;
+
+// What has been recorded, once it arrives. Until then this is empty and
+// every weight falls on nothing, which is exactly neutral.
+let faces = {};
+
+// Expression weights: where each one is, and where it is going. A mood sets
+// the targets; the frame loop walks toward them, so one expression can be
+// leaving while another arrives.
+const wearing = {};
+const wanted = {};
+
+const now = { rx: 0, ry: 0, px: 0, py: 0, brow: 0, twist: 0, tilt: 0, lid: 1 };
 const want = { rx: 0, ry: 0, px: 0, py: 0, lid: 1, ...MOODS.idle };
+
+// How fast an expression arrives. Slow enough to be a movement rather than
+// a cut, fast enough that a reply does not land before the face reacts.
+const WEAR_SPEED = .16;
+
+// A mouth shape has to keep up with the words; an expression that arrived
+// that fast would read as a twitch.
+const SAY_SPEED = .42;
+const speedFor = name => (name.startsWith('say-') ? SAY_SPEED : WEAR_SPEED);
 
 let mood = 'idle';
 let speaking = false;
@@ -139,8 +170,15 @@ function point(event) {
     if (distance > DEADZONE) angle = Math.atan2(dy, dx);
 
     // The lock: full offset, direction only.
-    want.px = Math.cos(angle);
-    want.py = Math.sin(angle);
+    //
+    // Except while it is thinking, when its attention is inward and the
+    // eyes are the mood's own wander instead. The angle is still being kept
+    // up to date above, so the moment it finishes the eyes find you again
+    // without waiting for you to move.
+    if (mood !== 'thinking') {
+        want.px = Math.cos(angle);
+        want.py = Math.sin(angle);
+    }
 
     // The head itself leans proportionally — a cursor at the edge of the
     // radius turns it fully, one on the nose barely at all. Without this the
@@ -169,7 +207,7 @@ function point(event) {
 // deltas, not positions: the pose says where the face is, the motion says
 // how it lives there. The periods are deliberately unrelated, so no two
 // cycles line up and the loop never becomes visible.
-const STILL = { rx: 0, ry: 0, brow: 0, twist: 0, open: 0, tilt: 0 };
+const STILL = { rx: 0, ry: 0, px: 0, py: 0, brow: 0, twist: 0, tilt: 0 };
 
 const MOTION = {
     // Neutral: breathing, and nothing else.
@@ -184,8 +222,38 @@ const MOTION = {
         rx: Math.sin(time / 2600) * 1.5 + Math.sin(time / 940) * .25,
         ry: Math.sin(time / 1900) * 2.3,
         brow: Math.sin(time / 3100) * .5,
-        open: Math.sin(time / 2600) * .018,
+
         tilt: Math.sin(time / 4300) * .6,
+    }),
+
+    // Thinking: the eyes go looking, and the rest of the face gets quieter.
+    //
+    // This is the mood you watch the longest — twenty seconds and more of a
+    // turn — so it is the one that has to survive being stared at. The read
+    // is searching, not waiting: attention has gone inward, which is why
+    // point() stops feeding the eyes while this mood is on and lets the
+    // wander below be the whole of where they look.
+    //
+    // Biased upward and off to one side, because that is where people look
+    // when they are trying to retrieve something rather than read it. Two
+    // unequal periods on each axis, so the path never retraces itself and
+    // the eyes never arrive anywhere twice.
+    thinking: time => ({
+        ...STILL,
+        px: Math.sin(time / 1500) * .55 + Math.sin(time / 640) * .18,
+        py: -.34 + Math.sin(time / 1900) * .3 + Math.sin(time / 830) * .12,
+
+        // Working at something. Deliberately out of step with the eyes, so
+        // the face does not pulse as a single thing.
+        brow: Math.sin(time / 1100) * 2.2,
+        twist: Math.sin(time / 1700) * 2.6,
+
+        // Concentration holds its breath: half the rise of neutral and
+        // slower with it. The head is held square while a balloon hangs off
+        // the chin, so what is left here is only enough to show it is alive.
+        rx: Math.sin(time / 3400) * .7,
+        ry: Math.sin(time / 2900) * .9,
+        tilt: Math.sin(time / 2300) * 1.1,
     }),
 };
 
@@ -196,16 +264,10 @@ function frame(time) {
 
     now.rx = lerp(now.rx, want.rx + motion.rx, .08);
     now.ry = lerp(now.ry, want.ry + motion.ry, .08);
-    now.px = lerp(now.px, want.px + drift.x, .14);
-    now.py = lerp(now.py, want.py + drift.y, .14);
+    now.px = lerp(now.px, want.px + drift.x + motion.px, .14);
+    now.py = lerp(now.py, want.py + drift.y + motion.py, .14);
     now.brow = lerp(now.brow, want.brow + motion.brow, .12);
     now.twist = lerp(now.twist, want.twist + motion.twist, .1);
-    now.squint = lerp(now.squint, want.squint, .12);
-    now.wide = lerp(now.wide, want.wide, speaking ? .4 : .1);
-    // While speaking the jaw is driven letter by letter, so the breath would
-    // only be noise on top of it.
-    now.open = lerp(now.open, want.open + (speaking ? 0 : motion.open), speaking ? .45 : .12);
-    now.lid = lerp(now.lid, want.lid, .45);
     now.tilt = lerp(now.tilt, want.tilt + motion.tilt, .08);
 
     head.style.transform = `rotateX(${now.rx}deg) rotateY(${now.ry}deg) rotateZ(${now.tilt}deg)`;
@@ -214,34 +276,56 @@ function frame(time) {
         const { x, y } = reach[index];
         const px = clamp(now.px * x, x);
         const py = clamp(now.py * y, y);
-        pupil.style.transform = `translate(${px}px, ${py}px) scaleY(${now.lid * now.squint})`;
+        // Each eye closes on its own, which is the whole of what a wink is.
+        pupil.style.transform = `translate(${px}px, ${py}px) scaleY(${now.lid})`;
     });
 
-    // The brows ride with the eyes, on the vertical axis and nothing else.
-    // Look up and they lift, look down and they drop, but they never travel
-    // sideways: a brow is attached to the skull, not to the eyeball, and one
-    // that slides horizontally reads as the whole face sliding.
+    // ---- the three rigs ---------------------------------------------
     //
-    // The rotation is not tracking. It is expression — thinking and confused
-    // tilt the brows against each other — so it is driven by the mood, not by
-    // where the pointer is.
-    brows.forEach(brow => {
-        const side = brow.dataset.brow === 'left' ? 1 : -1;
+    // Each one eases toward its target pose and is then redrawn from the
+    // numbers it has reached. Nothing here is a transform on a drawing: the
+    // shapes are built fresh, which is what lets them blend.
+
+    // ---- the expressions ---------------------------------------------
+    //
+    // Every weight eases toward what the mood asked for, then the whole
+    // face is redrawn from the artwork plus the weighted offsets. One pass,
+    // however many expressions are part-way on.
+    for (const name of new Set([...Object.keys(wearing), ...Object.keys(wanted)])) {
+        const to = wanted[name] ?? 0;
+        const at = wearing[name] ?? 0;
+        const next = lerp(at, to, speedFor(name));
+        // Drop it once it is both unwanted and gone, so the set stays small
+        // and a face that has been through every mood is no slower.
+        if (to === 0 && next < .002) delete wearing[name];
+        else wearing[name] = next;
+    }
+
+    Morph.apply(rigged, faces, wearing);
+
+    // The brows still ride with the eyes on the vertical axis, on top of
+    // whatever pose they are holding. Look up and they lift. They never
+    // travel sideways: a brow is attached to the skull, not to the eyeball.
+    brows.forEach(group => {
+        const side = group.dataset.brow === 'left' ? 1 : -1;
         const lift = now.brow + now.py * BROW_LIFT;
-        brow.style.transform = `translateY(${lift}px) rotate(${now.twist * side}deg)`;
+        group.style.transform = `translateY(${lift}px) rotate(${now.twist * side}deg)`;
     });
 
     glosses.forEach(gloss => gloss.style.transform = `translate(${now.ry * -.35}px, ${now.rx * .35}px)`);
 
-    jaw.style.transform = `scaleY(${now.open}) scaleX(${now.wide})`;
-
     requestAnimationFrame(frame);
 }
 
+// A blink is the closed pose, briefly, then back to whatever the mood
+// wanted. It is skipped when an eye is already shut, so it cannot interrupt
+// a wink or make a sleeping face blink.
 function blink() {
     want.lid = .06;
     setTimeout(() => want.lid = 1, 90);
-    setTimeout(blink, 2200 + Math.random() * 4200);
+
+    const slow = mood === 'thinking' ? 2.1 : 1;
+    setTimeout(blink, (2200 + Math.random() * 4200) * slow);
 }
 
 function saccade() {
@@ -255,16 +339,30 @@ function saccade() {
     setTimeout(saccade, 1800 + Math.random() * 3600);
 }
 
+// Aim the expression weights at what a mood asks for. Nothing jumps: these
+// are targets, and frame() walks toward them, so calling set() partway
+// through an earlier change simply redirects it from wherever it has got to.
+function pose(mood) {
+    for (const name of Object.keys(wanted)) wanted[name] = 0;
+    for (const [name, weight] of Object.entries(mood.wear ?? {})) wanted[name] = weight;
+}
+
 function set(next) {
     if (!MOODS[next]) return;
     mood = next;
     Object.assign(want, MOODS[next]);
+    pose(MOODS[next]);
 
     // Thinking and talking are the two moods a bubble is on screen for, and
     // they are the two that must not distort the face: the bubble is an
     // object in the scene pointing at the mouth, so the mouth has to stay
     // where the tail says it is.
     composed = next === 'thinking' || next === 'talking';
+
+    // Thinking takes the eyes off whoever is watching, so the wander in
+    // MOTION.thinking is all there is. Without this the pointer's last
+    // position would sit underneath it and bias every glance one way.
+    if (next === 'thinking') want.px = want.py = 0;
 
     // A mood brings a tilt with it, and the pose has just been applied whole.
     // If there is nobody near, or the face is holding itself composed for a
@@ -274,12 +372,31 @@ function set(next) {
     if (composed || !attending) square();
 }
 
-function jawFor(letter) {
-    if (letter === ' ' || letter === '\n') return { open: .55, wide: 1 };
-    if (WIDE.includes(letter)) return { open: 1.05 + Math.random() * .12, wide: 1.06 };
-    if (ROUND.includes(letter)) return { open: .95, wide: .82 };
-    if ('iyIY'.includes(letter)) return { open: .7, wide: 1.08 };
-    return { open: .68 + Math.random() * .16, wide: .97 };
+// A letter asks for a mouth by name.
+//
+// These are expressions like any other — drag the mouth into an "ah" in
+// rig.html, record it as say-a, and the face starts mouthing the words. Until
+// one is recorded its weight falls on nothing and the mouth simply stays
+// where it is, which is why this can ship before any of them are drawn.
+//
+// Spelling, not phonetics: there is no audio here, only the text as it
+// streams in, and at this speed nobody can tell. What matters is that the
+// same letter always gives the same mouth. The version before this picked a
+// random jaw height per letter, and that randomness was the shake.
+const SAYING = {
+    a: 'say-a', e: 'say-e', i: 'say-i', o: 'say-o', u: 'say-u',
+    y: 'say-i', w: 'say-u',
+    m: 'say-m', b: 'say-m', p: 'say-m',
+    f: 'say-f', v: 'say-f',
+};
+
+const SAYS = [...new Set(Object.values(SAYING))];
+
+// One mouth at a time: whichever the letter asked for goes to full, the
+// rest go to nothing, and the easing turns that into speech.
+function mouth(letter) {
+    const wants = (letter === ' ' || letter === '\n') ? null : SAYING[letter.toLowerCase()] ?? 'say-i';
+    for (const name of SAYS) wanted[name] = name === wants ? 1 : 0;
 }
 
 function open() {
@@ -289,10 +406,7 @@ function open() {
 
 function feed(chunk) {
     if (!chunk) return;
-    const letter = chunk[chunk.length - 1];
-    const shape = jawFor(letter);
-    want.open = shape.open;
-    want.wide = shape.wide;
+    mouth(chunk[chunk.length - 1]);
 }
 
 function close() {
@@ -309,13 +423,15 @@ async function speak(text, write) {
         const letter = text[i];
         write(text.slice(0, i + 1));
 
-        if (letter === ' ' || letter === '\n') { want.open = .55; want.wide = 1; }
-        else if (WIDE.includes(letter)) { want.open = 1.05 + Math.random() * .12; want.wide = 1.06; }
-        else if (ROUND.includes(letter)) { want.open = .95; want.wide = .82; }
-        else if ('iyIY'.includes(letter)) { want.open = .7; want.wide = 1.08; }
-        else { want.open = .68 + Math.random() * .16; want.wide = .97; }
+        mouth(letter);
 
-        await new Promise(resolve => setTimeout(resolve, letter === '\n' ? 60 : 16));
+        // A letter at a time is faster than a mouth can move, so the rig's
+        // own easing is what turns this into speech rather than a flicker.
+        // Hold a little longer on the vowels, which are the shapes anyone
+        // actually sees.
+        const vowel = 'aeiouAEIOU'.includes(letter);
+
+        await new Promise(resolve => setTimeout(resolve, letter === '\n' ? 60 : vowel ? 30 : 16));
     }
 
     speaking = false;
@@ -330,8 +446,25 @@ window.addEventListener('pointerleave', away);
 window.addEventListener('scroll', away, { passive: true });
 window.addEventListener('resize', away);
 
+// The expressions, fetched once.
+//
+// The face runs whether or not this arrives: with nothing recorded every
+// weight falls on nothing and it sits neutral, blinking and breathing and
+// following the pointer. So this is not awaited and a failure is not an
+// error — it is a face that has not been taught any expressions yet.
+async function learn() {
+    try {
+        const port = document.querySelector('meta[name="api-port"]')?.content ?? '5200';
+        const response = await fetch(`http://${location.hostname}:${port}/api/faces`);
+        if (response.ok) faces = await response.json();
+    } catch {
+        // Offline, or the api is not up yet. Neutral it is.
+    }
+}
+
 requestAnimationFrame(frame);
 blink();
 saccade();
+learn();
 
-window.Face = { set, speak, open, feed, close };
+window.Face = { set, speak, open, feed, close, learn };
