@@ -7,3 +7,5 @@ backups
 .vscode
 .freebuff
 npm-debug.log
+.env
+.evals
