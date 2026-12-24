@@ -9,7 +9,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import tools from "../../tools/index.js";
 
-import { SESSIONS as ROOT, PROJECTS } from "../../modules/Workspace.js";
+import { SESSIONS as ROOT } from "../../modules/Workspace.js";
 
 type Entry = { type: string; at: string; data: any };
 
@@ -52,43 +52,8 @@ async function walk(): Promise<Walk[]> {
     return all;
 }
 
-async function projects() {
-    try {
-        return JSON.parse(await readFile(PROJECTS, "utf8")).projects ?? [];
-    } catch {
-        return [];
-    }
-}
-
-// What actually went wrong, reduced to something countable
-function signature(text: string) {
-    const raw = String(text ?? "");
-
-    const ts = raw.match(/error (TS\d+)/);
-    if (ts) return `typescript ${ts[1]}`;
-
-    const gate = raw.match(/^(\w[\w ]+):/);
-    if (gate) return gate[1]!.trim();
-
-    return raw.slice(0, 60) || "unknown";
-}
-
-// One line of advice per failure we understand. Anything unrecognised is
-// reported as itself rather than dressed up.
-const ADVICE: Record<string, string> = {
-    "typescript TS2834": "Relative imports need a .js extension under node16 resolution. Add it to the pitfalls in Builder's brief.",
-    "typescript TS2769": "An options object of string literals widened to string. The pitfalls list covers this: check the model is being shown it.",
-    "typescript TS7006": "A parameter had an implicit any. The pitfalls list covers this.",
-    "typescript TS2307": "An import could not be resolved. Usually the worktree is missing an uncommitted file.",
-    typecheck: "The generated file did not compile. Read the attempt on its branch.",
-    "ignored guards": "A file git cannot see appeared in the worktree. Look at it before anything else.",
-    "guarded paths": "The coding model tried to edit a protected file.",
-    secrets: "Something that looks like a key reached a patch. Check it before deleting the branch.",
-};
-
 export async function overview(request: Request, response: Response) {
     const sessions = await walk();
-    const plans = await projects();
 
     const toolCalls: Record<string, { calls: number; failed: number; totalMs: number; lastAt?: string }> = {};
     const guardBlocks: any[] = [];
@@ -133,18 +98,6 @@ export async function overview(request: Request, response: Response) {
     const tally = { good: 0, normal: 0, bad: 0 };
     for (const vote of votes) if (vote.rating in tally) tally[vote.rating as keyof typeof tally]++;
 
-    const built = plans.filter((plan: any) => plan.stage === "done");
-    const lost = plans.filter((plan: any) => plan.stage === "failed");
-
-    // The whole point: which failures repeat
-    const grouped: Record<string, { count: number; advice: string; examples: string[] }> = {};
-    for (const plan of lost) {
-        const key = signature(plan.note ?? "");
-        const seen = grouped[key] ?? (grouped[key] = { count: 0, advice: ADVICE[key] ?? "", examples: [] });
-        seen.count++;
-        if (seen.examples.length < 3) seen.examples.push(plan.goal);
-    }
-
     const installed = tools.map(tool => ({
         name: tool.name,
         calls: toolCalls[tool.name]?.calls ?? 0,
@@ -165,10 +118,6 @@ export async function overview(request: Request, response: Response) {
         medianTokensPerSecond: speeds.length
             ? +speeds.sort((a, b) => a - b)[Math.floor(speeds.length / 2)]!.toFixed(1)
             : null,
-        builds: { attempted: plans.length, built: built.length, failed: lost.length },
-        failures: Object.entries(grouped)
-            .map(([reason, detail]) => ({ reason, ...detail }))
-            .sort((a, b) => b.count - a.count),
         tools: installed,
         unusedTools: installed.filter(tool => !tool.calls).map(tool => tool.name),
         toolRepeats: repeats,
@@ -177,7 +126,3 @@ export async function overview(request: Request, response: Response) {
     });
 }
 
-export async function plans(request: Request, response: Response) {
-    const all = await projects();
-    response.json([...all].reverse());
-}

@@ -52,7 +52,7 @@ function healthView() {
     content.innerHTML = '';
     if (!health) return content.append(el('p', 'dim', 'Still reading the traces…'));
 
-    const { builds, feedback, failures, tools, guardBlocks } = health;
+    const { feedback, tools, guardBlocks } = health;
 
     content.append(cards([
         ['sessions', health.sessions],
@@ -61,32 +61,8 @@ function healthView() {
         ['median tok/s', health.medianTokensPerSecond ?? '—'],
         ['marked bad', health.badSessions, health.badSessions ? 'warn' : ''],
         ['unrated', health.unrated],
-        ['tools built', builds.built, builds.built ? 'good' : ''],
-        ['builds failed', builds.failed, builds.failed ? 'warn' : ''],
     ]));
 
-    // The actionable part
-    content.append(el('h3', null, 'Why builds are failing'));
-
-    if (!failures.length) {
-        content.append(el('p', 'dim', 'No failed builds on record.'));
-    } else {
-        content.append(el('p', 'dim', 'Grouped by cause. A cause that repeats is a line missing from the brief the coding model is given.'));
-
-        for (const failure of failures) {
-            const card = el('div', 'card issue');
-            const head = el('div', 'issue-head');
-            head.append(el('span', 'issue-reason', failure.reason));
-            head.append(el('span', `tag ${failure.count > 1 ? 'bad' : ''}`, `${failure.count}×`));
-            card.append(head);
-
-            if (failure.advice) card.append(el('p', 'advice', failure.advice));
-            card.append(el('p', 'dim', failure.examples.join(' · ')));
-            content.append(card);
-        }
-    }
-
-    // Tools and whether anything actually calls them
     content.append(el('h3', null, `Tools (${tools.length})`));
 
     const table = el('table', 'grid');
@@ -132,66 +108,6 @@ function healthView() {
     content.append(el('p', 'dim', votes
         ? `${votes} ratings: ${feedback.good} good, ${feedback.normal} okay, ${feedback.bad} bad.`
         : 'Nobody has rated an answer yet, so there is no signal to improve against.'));
-}
-
-// ─── what it tried to build ─────────────────────────────────────────────────
-
-async function plansView() {
-    const list = await get('/plans');
-    content.innerHTML = '';
-
-    content.append(el('h2', null, `Projects (${list.length})`));
-    content.append(el('p', 'dim', 'Each one is the harness being asked for something it could not do.'));
-
-    if (!list.length) return content.append(el('p', 'dim', 'Nothing yet.'));
-
-    for (const plan of list) {
-        const card = el('div', `card plan ${plan.stage}`);
-
-        const head = el('div', 'issue-head');
-        head.append(el('span', 'issue-reason', plan.goal));
-        head.append(badge(plan.stage));
-        card.append(head);
-
-        card.append(el('span', 'meta', `${plan.user} · ${clock(plan.startedAt)}${plan.tool ? ` · ${plan.tool}` : ''}`));
-
-        if (plan.questions?.length) {
-            const qa = el('details');
-            qa.append(el('summary', null, `what it asked (${plan.questions.length})`));
-
-            for (let at = 0; at < plan.questions.length; at++) {
-                const pair = el('div', 'qa');
-                pair.append(el('p', 'question', plan.questions[at]));
-                pair.append(el('p', 'answer', plan.answers?.[at] || '(unanswered)'));
-                qa.append(pair);
-            }
-
-            card.append(qa);
-        }
-
-        if (plan.findings) {
-            const box = el('details');
-            box.append(el('summary', null, 'what it found out'));
-            box.append(el('pre', null, plan.findings));
-            card.append(box);
-        }
-
-        if (plan.spec) {
-            const box = el('details');
-            box.append(el('summary', null, 'the brief it wrote'));
-            box.append(el('pre', null, plan.spec));
-            card.append(box);
-        }
-
-        if (plan.note) {
-            const box = el('details');
-            box.append(el('summary', null, 'why it stopped'));
-            box.append(el('pre', 'failure', plan.note));
-            card.append(box);
-        }
-
-        content.append(card);
-    }
 }
 
 // ─── sessions ───────────────────────────────────────────────────────────────
@@ -382,10 +298,7 @@ function nav() {
         sidebar.append(button);
     };
 
-    add('System health', { kind: 'health' },
-        health ? `${health.builds.failed} build failure(s)` : '',
-        health?.builds.failed ? 'warn' : '');
-    add('Projects', { kind: 'plans' }, health ? `${health.builds.attempted} attempted` : '');
+    add('System health', { kind: 'health' });
     add('Long term memory', { kind: 'memory' });
 
     sidebar.append(el('h2', null, `Sessions (${cache.length})`));
@@ -417,14 +330,11 @@ async function show(next) {
         get('/overview').catch(() => health),
     ]);
 
-    live.textContent = health
-        ? `${cache.length} sessions · ${health.builds.built} tool(s) built · ${health.builds.failed} failed`
-        : `${cache.length} sessions`;
+    live.textContent = `${cache.length} sessions`;
 
     nav();
 
     if (view.kind === 'session') return detail(view.agent, view.id);
-    if (view.kind === 'plans') return plansView();
     if (view.kind === 'memory') return memoryView();
     if (view.kind === 'user') return userView(view.user);
     if (view.kind === 'sessions') return sessionsView();

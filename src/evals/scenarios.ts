@@ -351,35 +351,6 @@ export const scenarios: Scenario[] = [
             }
         },
     },
-    {
-        name: "the coding model builds a working tool",
-        tags: ["slow"],
-        async run() {
-            // Not isolated: the builder works in a git worktree of this repo
-            // and installs into src/tools. The tool is removed afterwards; the
-            // branch is left behind so a failure can be read.
-            const { build } = await import("../modules/Builder.js");
-            const { rmSync } = await import("node:fs");
-
-            const outcome = await build(
-                "return the sha256 hex digest of a string the caller passes in",
-                "eval",
-                3,
-            );
-
-            if (outcome.name) {
-                try {
-                    rmSync(`src/tools/${outcome.name}.ts`, { force: true });
-                } catch {
-                    // nothing to tidy
-                }
-            }
-
-            return outcome.ok
-                ? pass(`built ${outcome.name} in ${outcome.attempts} attempt(s)`)
-                : fail(`gave up after ${outcome.attempts}: ${String((outcome as { errors?: unknown }).errors ?? "").slice(0, 200)}`);
-        },
-    },
 ];
 
 export default scenarios;

@@ -2,7 +2,6 @@
 import DefaultAgent from "../agents/default/main.js";
 import type { Agent } from "../abstract/Agent.js";
 import Users from "./Users.js";
-import Projects from "./Projects.js";
 
 const agents = new Map<string, Agent>();
 
@@ -20,7 +19,7 @@ function forUser(user: string, signedIn = false) {
     }
 
     const agent = agents.get(id)!;
-    agent.about = [Users.describe(id), Projects.hint(id)].filter(Boolean).join(" ");
+    agent.about = Users.describe(id);
     agent.signedIn = signedIn;
     return agent;
 }

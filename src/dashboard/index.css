@@ -321,13 +321,6 @@ table.grid {
     color: #a1a1aa;
 }
 
-.badge.asking,
-.badge.researching,
-.badge.building {
-    background: #e0e7ff;
-    color: #4338ca;
-}
-
 /* ── cards ─────────────────────────────────────────────────────── */
 .card {
     padding: 12px 14px;
@@ -387,16 +380,6 @@ table.grid {
     background: #f5f5ff;
     color: #3730a3;
     font-size: 13px;
-}
-
-/* ── projects ──────────────────────────────────────────────────── */
-.card.plan.done { border-left: 3px solid #16a34a; }
-.card.plan.failed { border-left: 3px solid #b91c1c; }
-
-.card.plan.asking,
-.card.plan.researching,
-.card.plan.building {
-    border-left: 3px solid #4f46e5;
 }
 
 .qa {
