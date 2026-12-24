@@ -1,6 +1,6 @@
 // Reads the on disk session traces, episodes and long term memory
 import type { Request, Response } from "express";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { SESSIONS as ROOT, LONG_TERM } from "../../modules/Workspace.js";
@@ -21,6 +21,21 @@ async function folders(dir: string) {
     } catch {
         return [];
     }
+}
+
+// agent and id arrive from the query string and become a path, so they are
+// resolved and then checked to be inside the sessions root. Without this,
+// id=../../.. would reach anywhere the process can write.
+function dirFor(agent: string, id: string) {
+    if (!agent || !id) return null;
+
+    const root = path.resolve(ROOT);
+    const dir = path.resolve(root, agent, id);
+
+    // Must be a grandchild of the root: <root>/<agent>/<id>, nothing else.
+    if (path.dirname(path.dirname(dir)) !== root) return null;
+
+    return dir;
 }
 
 export async function sessions(request: Request, response: Response) {
@@ -50,6 +65,7 @@ export async function sessions(request: Request, response: Response) {
                 agent,
                 id,
                 user: meta.user ?? "anonymous",
+                label: meta.label ?? null,
                 provider: meta.provider ?? meta.backend ?? null,
                 engine: meta.engine ?? meta.model ?? null,
                 device: meta.device,
@@ -71,7 +87,12 @@ export async function sessions(request: Request, response: Response) {
 export async function session(request: Request, response: Response) {
     const agent = String(request.query.agent ?? "");
     const id = String(request.query.id ?? "");
-    const dir = path.join(ROOT, agent, id);
+    const dir = dirFor(agent, id);
+
+    if (!dir) {
+        response.status(400).json({ error: "Bad session" });
+        return;
+    }
 
     try {
         await stat(dir);
@@ -88,6 +109,57 @@ export async function session(request: Request, response: Response) {
         episodes: await lines(path.join(dir, "episodes.jsonl")),
         feedback: await lines(path.join(dir, "feedback.jsonl")),
     });
+}
+
+
+// Throws the whole folder away: trace, episodes, feedback and meta. There is
+// no undo and nothing is kept, which is what "delete" should mean.
+export async function removeSession(request: Request, response: Response) {
+    const dir = dirFor(String(request.query.agent ?? ""), String(request.query.id ?? ""));
+
+    if (!dir) {
+        response.status(400).json({ error: "Bad session" });
+        return;
+    }
+
+    try {
+        await stat(dir);
+    } catch {
+        response.status(404).json({ error: "Unknown session" });
+        return;
+    }
+
+    await rm(dir, { recursive: true, force: true });
+    response.json({ deleted: true });
+}
+
+// A name for a session, because a timestamp is hard to tell from another
+// timestamp. It lives in session.json beside what the run recorded itself.
+export async function labelSession(request: Request, response: Response) {
+    const dir = dirFor(String(request.query.agent ?? ""), String(request.query.id ?? ""));
+
+    if (!dir) {
+        response.status(400).json({ error: "Bad session" });
+        return;
+    }
+
+    const label = String(request.body?.label ?? "").trim().slice(0, 80);
+    const file = path.join(dir, "session.json");
+
+    let meta: Record<string, unknown>;
+    try {
+        meta = JSON.parse(await readFile(file, "utf8"));
+    } catch {
+        response.status(404).json({ error: "Unknown session" });
+        return;
+    }
+
+    // An empty name clears it rather than storing "".
+    if (label) meta.label = label;
+    else delete meta.label;
+
+    await writeFile(file, JSON.stringify(meta, null, 2));
+    response.json({ label: label || null });
 }
 
 export async function memory(request: Request, response: Response) {

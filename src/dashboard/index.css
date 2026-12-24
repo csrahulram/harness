@@ -130,17 +130,64 @@ p {
 
 /* ── the session list ──────────────────────────────────────────── */
 .session-item {
-    display: block;
     width: 100%;
-    padding: 9px 11px;
     margin-bottom: 4px;
     border: 1px solid #e9e9ec;
     border-radius: 8px;
     background: #fff;
+    overflow: hidden;
+}
+
+/* The part that opens the session. It carries the padding the card used to,
+   so the tools can sit flush underneath it. */
+.session-open {
+    display: block;
+    width: 100%;
+    padding: 9px 11px;
+    border: 0;
+    background: none;
     color: inherit;
     font: inherit;
     text-align: left;
     cursor: pointer;
+}
+
+/* Out of the way until the card is hovered or open: four words of chrome on
+   every row would read louder than the sessions themselves. */
+.session-tools {
+    display: flex;
+    gap: 2px;
+    padding: 0 7px 7px;
+    opacity: 0;
+    transition: opacity .12s ease;
+}
+
+.session-item:hover .session-tools,
+.session-item.chosen .session-tools,
+.session-tools:focus-within {
+    opacity: 1;
+}
+
+.session-tool {
+    padding: 3px 7px;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: #71717a;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.session-tool:hover {
+    background: #f1f1f3;
+    color: #27272a;
+}
+
+.session-tool.bin:hover,
+.session-tool.danger {
+    background: #fee2e2;
+    color: #b91c1c;
 }
 
 .session-item:hover {

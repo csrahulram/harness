@@ -303,23 +303,129 @@ function nav() {
 
     sidebar.append(el('h2', null, `Sessions (${cache.length})`));
 
-    // Newest first, one line each: when, who, how long, how it went
+    // Newest first, one line each: when, who, how long, how it went. The card
+    // is a div rather than a button because it carries buttons of its own, and
+    // a button inside a button is not a thing the browser will build.
     for (const item of cache) {
-        const button = el('button', `session-item ${view.kind === 'session' && view.id === item.id ? 'chosen' : ''}`);
+        const card = el('div', `session-item ${view.kind === 'session' && view.id === item.id ? 'chosen' : ''}`);
+
+        const open = el('button', 'session-open');
 
         const top = el('div', 'session-top');
-        top.append(el('span', 'session-id', item.id.slice(0, 19).replace('T', ' ')));
+        top.append(el('span', 'session-id', item.label || item.id.slice(0, 19).replace('T', ' ')));
         top.append(badge(item.verdict));
-        button.append(top);
+        open.append(top);
 
         const foot = el('div', 'session-foot');
         foot.append(el('span', 'session-user', item.user));
         foot.append(el('span', 'meta', `${item.agent} · ${ms(item.durationMs)}`));
-        button.append(foot);
+        open.append(foot);
 
-        button.onclick = () => show({ kind: 'session', agent: item.agent, id: item.id });
-        sidebar.append(button);
+        open.onclick = () => show({ kind: 'session', agent: item.agent, id: item.id });
+        card.append(open);
+        card.append(actions(item));
+        sidebar.append(card);
     }
+}
+
+// The four things you want to do to a session without opening it. Each one
+// stops the click reaching the card underneath, or every action would also
+// navigate.
+//
+// copy gives the conversation as text, because that is what you paste into a
+// message or an issue. download gives the whole record as json, because that
+// is what you keep.
+function actions(item) {
+    const row = el('div', 'session-tools');
+
+    const act = (label, title, run) => {
+        const button = el('button', 'session-tool', label);
+        button.type = 'button';
+        button.title = title;
+        button.onclick = async event => {
+            event.stopPropagation();
+            try {
+                await run(button);
+            } catch (error) {
+                button.textContent = '!';
+                console.error(error);
+            }
+        };
+        row.append(button);
+        return button;
+    };
+
+    const where = `/session?agent=${encodeURIComponent(item.agent)}&id=${encodeURIComponent(item.id)}`;
+
+    // A tick that fades back, so you can see the click landed.
+    const flash = (button, mark = '✓') => {
+        const had = button.textContent;
+        button.textContent = mark;
+        setTimeout(() => { button.textContent = had; }, 1200);
+    };
+
+    act('copy', 'Copy the conversation as text', async button => {
+        const full = await get(where);
+        const text = full.episodes
+            .map(turn => `> ${turn.question ?? turn.prompt ?? ''}\n\n${turn.answer ?? turn.text ?? ''}`)
+            .join('\n\n───\n\n');
+
+        await navigator.clipboard.writeText(text || '(nothing was said)');
+        flash(button);
+    });
+
+    act('download', 'Download the whole session as json', async button => {
+        const full = await get(where);
+        const blob = new Blob([JSON.stringify(full, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${item.agent}-${item.id}.json`;
+        link.click();
+
+        // Revoked on the next tick: the click has already started the save.
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+        flash(button);
+    });
+
+    act('edit', 'Give this session a name', async () => {
+        const name = prompt('Name for this session', item.label ?? '');
+        if (name === null) return;
+
+        await fetch(api + where, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ label: name }),
+        });
+
+        await show();
+    });
+
+    const bin = act('delete', 'Delete this session for good', async button => {
+        // Two presses rather than a dialog: the second one is the confirmation.
+        if (button.dataset.sure !== 'yes') {
+            button.dataset.sure = 'yes';
+            button.textContent = 'sure?';
+            button.classList.add('danger');
+            setTimeout(() => {
+                if (!button.isConnected) return;
+                button.dataset.sure = '';
+                button.textContent = 'delete';
+                button.classList.remove('danger');
+            }, 3000);
+            return;
+        }
+
+        await fetch(api + where, { method: 'DELETE' });
+
+        // If the deleted one was on screen, there is nothing to show any more.
+        if (view.kind === 'session' && view.id === item.id) view = { kind: 'health' };
+        await show();
+    });
+    bin.classList.add('bin');
+
+    return row;
 }
 
 async function show(next) {

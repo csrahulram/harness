@@ -10,7 +10,7 @@ import status from "./modules/status.js";
 import queue from "./modules/queue.js";
 import faces from "./modules/faces.js";
 import corsAll from "./modules/cors.js";
-import { sessions, session, memory } from "./modules/store.js";
+import { sessions, session, removeSession, labelSession, memory } from "./modules/store.js";
 
 const api = Router();
 
@@ -39,6 +39,8 @@ api.delete("/history", history);
 api.post("/feedback", feedback);
 api.get("/sessions", sessions);
 api.get("/session", session);
+api.delete("/session", removeSession);
+api.patch("/session", labelSession);
 api.get("/memory", memory);
 
 export default api;
