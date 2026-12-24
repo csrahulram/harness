@@ -13,6 +13,5 @@ export const LONG_TERM = inWorkspace("memory", "long-term.jsonl");
 export const USERS = inWorkspace("users.json");
 export const TOKENS = inWorkspace("tokens.json");
 export const PROJECTS = inWorkspace("projects.json");
-export const IMAGES = inWorkspace("images");
 
-export default { WORKSPACE, inWorkspace, SESSIONS, LONG_TERM, USERS, TOKENS, PROJECTS, IMAGES };
+export default { WORKSPACE, inWorkspace, SESSIONS, LONG_TERM, USERS, TOKENS, PROJECTS };
