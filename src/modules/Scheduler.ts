@@ -246,7 +246,7 @@ class Scheduler extends EventEmitter {
     // Which lane a provider contends on. Anything unknown gets its own lane
     // of one, which is the safe assumption for a local resource.
     laneFor(provider: string) {
-        if (provider === "local" || provider === "ollama") return "gpu";
+        if (provider === "local" || provider === "ollama" || provider === "magnitude") return "gpu";
         if (provider === "cli" || provider === "claude") return "cli";
         return provider;
     }

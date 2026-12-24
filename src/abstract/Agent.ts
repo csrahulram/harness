@@ -79,6 +79,16 @@ export abstract class Agent {
 
     ollamaUrl = process.env.OLLAMA_URL ?? "http://127.0.0.1:11434";
     ollamaModel = process.env.OLLAMA_MODEL ?? "qwen3:8b";
+
+    magnitudeUrl = process.env.MAGNITUDE_URL ?? "http://127.0.0.1:10100";
+    magnitudeModel = process.env.MAGNITUDE_MODEL ?? "";
+    magnitudeKey = process.env.MAGNITUDE_API_KEY ?? "";
+
+    // Its own budget, because maxTokens of 256 was set for a model that
+    // answers straight away. A reasoning model spends hundreds of tokens
+    // thinking before it writes anything, and a budget that runs out mid
+    // thought returns a null answer rather than a short one.
+    magnitudeMaxTokens = Number(process.env.MAGNITUDE_MAX_TOKENS ?? 2048);
     thinks = process.env.AGENT_THINK !== "false";
 
     // Any coding-agent CLI that takes a prompt on stdin and answers with json
@@ -339,6 +349,7 @@ export abstract class Agent {
     protected providers: Record<string, ProviderEntry> = {
         local: { engine: () => this.model, call: (history, onToken) => this.callLocal(history, onToken) },
         ollama: { engine: () => this.ollamaModel, call: (history, onToken, tools) => this.callOllama(history, onToken, tools) },
+        magnitude: { engine: () => this.magnitudeModel, call: (history, onToken, tools) => this.callMagnitude(history, onToken, tools) },
         cli: { engine: () => this.cliModel || this.cliBin, call: (history, onToken) => this.callCli(history, onToken) },
     };
 
@@ -523,6 +534,187 @@ export abstract class Agent {
         }
 
         return { ...shape(last, content, thinking), toolCalls: calls };
+    }
+
+    // Magnitude speaks OpenAI chat completions, which differs from ollama in
+    // two ways that matter.
+    //
+    // One: a tool result must carry the id of the call it answers, and must
+    // follow an assistant message that made that call. This history keeps
+    // neither, because ollama wants neither, so the pairs are rebuilt here.
+    // The ids are invented; nothing reads them except the model, which only
+    // needs them to line results up with calls.
+    //
+    // Two: thinking comes back as its own field rather than inside the text,
+    // so it is wrapped in <think> on the way out, which is what split() reads.
+    private toOpenAi(history: Message[]) {
+        const out: any[] = [];
+        let waiting: { id: string; name: string; content: string }[] = [];
+
+        // Emit the assistant that made the calls, then their results.
+        const settle = () => {
+            if (!waiting.length) return;
+
+            out.push({
+                role: "assistant",
+                content: null,
+                tool_calls: waiting.map(item => ({
+                    id: item.id,
+                    type: "function",
+                    function: { name: item.name, arguments: "{}" },
+                })),
+            });
+
+            for (const item of waiting) {
+                out.push({ role: "tool", tool_call_id: item.id, content: item.content });
+            }
+
+            waiting = [];
+        };
+
+        for (const message of history) {
+            if (message.role === "tool") {
+                waiting.push({
+                    id: `call_${out.length}_${waiting.length}`,
+                    name: message.tool_name ?? "tool",
+                    content: message.content,
+                });
+                continue;
+            }
+
+            settle();
+            out.push({ role: message.role, content: message.content });
+        }
+
+        settle();
+        return out;
+    }
+
+    private async callMagnitude(history: Message[], onToken?: OnToken, tools?: Tool[]) {
+        if (!this.magnitudeModel) throw new Error("MAGNITUDE_MODEL is not set. List ids with: magnitude models list");
+
+        const started = Date.now();
+
+        const response = await fetch(`${this.magnitudeUrl}/inference/v1/chat/completions`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                ...(this.magnitudeKey ? { Authorization: `Bearer ${this.magnitudeKey}` } : {}),
+            },
+            body: JSON.stringify({
+                model: this.magnitudeModel,
+                messages: this.toOpenAi(history),
+                // Always a stream, even when nobody is watching the tokens.
+                // A plain request sends no headers until the whole answer is
+                // finished, and fetch gives up waiting after five minutes --
+                // which a slow model reaches long before it stops talking.
+                // Streaming starts the response at the first token instead,
+                // so the clock that matters is the gap between tokens.
+                stream: true,
+                // A stream carries no usage unless asked, and without it the
+                // dashboard has no token count or rate to report.
+                stream_options: { include_usage: true },
+                max_tokens: this.magnitudeMaxTokens,
+                // This model thinks hard by default: 825 tokens to say hello,
+                // and sometimes the whole budget without reaching an answer.
+                // "none" is the off switch, and AGENT_THINK already means that.
+                ...(this.thinks ? {} : { reasoning_effort: "none" }),
+                ...(tools?.length ? { tools: tools.map(describeTool) } : {}),
+            }),
+        });
+
+        if (!response.ok) throw new Error(`Magnitude ${response.status}: ${await response.text()}`);
+
+        // Arguments arrive as a json string, while a ToolCall holds an object.
+        const asCall = (call: any): ToolCall => ({
+            function: {
+                name: call.function?.name ?? "",
+                arguments: (() => {
+                    try {
+                        return JSON.parse(call.function?.arguments || "{}");
+                    } catch {
+                        return {};
+                    }
+                })(),
+            },
+        });
+
+        const rate = (tokens: number | null) => {
+            const seconds = (Date.now() - started) / 1000;
+            return tokens && seconds ? +(tokens / seconds).toFixed(2) : null;
+        };
+
+        // The thinking comes back in its own field, but the model also writes
+        // the closing tag into the text. Left alone, split() matches that one
+        // and the rest of the tag leaks into the answer.
+        const wrap = (thinking: string, content: string) => {
+            const clean = (content ?? "").replace(/<\/?think>/g, "").trim();
+            return `${thinking ? `<think>${thinking}</think>` : ""}${clean}`.trim();
+        };
+
+        const reader = response.body!.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let content = "";
+        let thinking = "";
+        let tokens: number | null = null;
+        let promptTokens: number | null = null;
+
+        // Tool calls arrive in pieces, identified by index rather than by id,
+        // with the arguments split across however many events it takes.
+        const building = new Map<number, { name: string; arguments: string }>();
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+            const parts = buffer.split("\n");
+            buffer = parts.pop() ?? "";
+
+            for (const part of parts) {
+                const line = part.trim();
+                if (!line.startsWith("data:")) continue;
+
+                const payload = line.slice(5).trim();
+                if (payload === "[DONE]") continue;
+
+                let data: any;
+                try {
+                    data = JSON.parse(payload);
+                } catch {
+                    continue;
+                }
+
+                if (data.usage) {
+                    tokens = data.usage.completion_tokens ?? tokens;
+                    promptTokens = data.usage.prompt_tokens ?? promptTokens;
+                }
+
+                const delta = data.choices?.[0]?.delta ?? {};
+
+                // onToken is optional: the stream is how every answer arrives
+                // now, but only a caller that asked for tokens hears them.
+                if (delta.content) { content += delta.content; onToken?.({ content: delta.content }); }
+                if (delta.reasoning_content) { thinking += delta.reasoning_content; onToken?.({ thinking: delta.reasoning_content }); }
+
+                for (const piece of delta.tool_calls ?? []) {
+                    const at = piece.index ?? 0;
+                    const held = building.get(at) ?? { name: "", arguments: "" };
+                    if (piece.function?.name) held.name = piece.function.name;
+                    if (piece.function?.arguments) held.arguments += piece.function.arguments;
+                    building.set(at, held);
+                }
+            }
+        }
+
+        return {
+            raw: wrap(thinking, content),
+            tokens,
+            tokensPerSecond: rate(tokens),
+            promptTokens,
+            toolCalls: [...building.values()].map(held => asCall({ function: held })),
+        };
     }
 
     private async callLocal(history: Message[], onToken?: OnToken) {
