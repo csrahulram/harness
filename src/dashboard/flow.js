@@ -182,6 +182,53 @@ function curve(from, to) {
     return `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`;
 }
 
+// Drag the chart around rather than reaching for the scrollbars. It moves
+// the scroll position instead of transforming the canvas, so the nodes keep
+// their real coordinates and the panel, the wires and the scrollbars all
+// stay honest.
+//
+// A press that never moves is still a click on whatever is under it, so
+// picking a step works exactly as before. Past the threshold it becomes a
+// drag, and the click that follows is swallowed on the way up.
+function draggable(stage) {
+    const THRESHOLD = 5;
+    const swallow = event => { event.stopPropagation(); event.preventDefault(); };
+
+    stage.addEventListener("pointerdown", down => {
+        if (down.button !== 0) return;
+
+        const start = { x: down.clientX, y: down.clientY, left: stage.scrollLeft, top: stage.scrollTop };
+        let moved = false;
+
+        // On window, not the stage, because the pointer leaves the box all
+        // the time while dragging and the chart should keep following the
+        // hand. Bound for this drag only, so a second chart does not leave a
+        // pair of listeners behind watching an element nobody can see.
+        const move = event => {
+            const dx = event.clientX - start.x;
+            const dy = event.clientY - start.y;
+            if (!moved && Math.hypot(dx, dy) < THRESHOLD) return;
+
+            moved = true;
+            stage.classList.add("dragging");
+            stage.scrollLeft = start.left - dx;
+            stage.scrollTop = start.top - dy;
+        };
+
+        const up = () => {
+            window.removeEventListener("pointermove", move);
+            window.removeEventListener("pointerup", up);
+            stage.classList.remove("dragging");
+            // The click lands after the release. Let it through when the
+            // press never moved, so picking a step still works.
+            if (moved) stage.addEventListener("click", swallow, { capture: true, once: true });
+        };
+
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+    });
+}
+
 export function drawFlow(data, mount, openPanel) {
     const nodes = plan(assemble(data));
 
@@ -262,6 +309,7 @@ export function drawFlow(data, mount, openPanel) {
     }
 
     mount.append(canvas);
+    draggable(mount);
 }
 
 export default drawFlow;

@@ -136,18 +136,9 @@ body.quiet #stage { padding-bottom: 0; }
    A tinted glass or a dark mouth reads as a different face. */
 .ink { fill: #0b0b0f; }
 .glass,
+.mouth-inner,
 .glint,
 .gloss { fill: #ffffff; }
-
-/* The mouth is generated, not drawn, so its outline is a stroke rather than
-   a second path traced around the first. That is what lets the shape change
-   sixty times a second without the outline having to be redrawn to match. */
-.mouth {
-    fill: #ffffff;
-    stroke: #0b0b0f;
-    stroke-width: 13;
-    stroke-linejoin: round;
-}
 
 /* The closed-eye line. Filled, not stroked: it tapers to a point at each
    corner, and a stroke of even width cannot taper. */
@@ -178,19 +169,23 @@ body.quiet #stage { padding-bottom: 0; }
        Hung off the chin, so the tail meets the mouth rather than reaching
        for it across a gap. The bar's own top padding is the 10px. */
     position: absolute;
-    top: calc(10px + var(--face) - 14px);
-    left: 0;
-    right: 0;
+    /* Beside the face, not under it: hung off the chin the balloon landed
+       straight on the ask box and you could not see what you were typing.
+       Level with the mouth, so the tail still has a short reach. */
+    top: calc(10px + var(--face) * 0.7 - 24px);
+    left: calc(50% + var(--face) * 0.5 + 14px);
+    right: auto;
     z-index: 3;
     width: fit-content;
-    /* Centred by the auto margins rather than by a transform, which leaves
-       the transform free for arriving and leaving. */
-    margin: 0 auto;
-    max-width: min(520px, calc(100% - 40px));
+    /* The transform is left free for arriving and leaving, so placement is
+       done with offsets rather than a translate. */
+    margin: 0;
+    /* Reaches past the bar into the margin of the page, which is empty. */
+    max-width: min(380px, calc(50vw - var(--face) * 0.5 - 28px));
     padding: 15px 22px;
     font-size: 16px;
     font-weight: 500;
-    text-align: center;
+    text-align: left;
     white-space: pre-wrap;
     background: #ffffff;
     /* A comic balloon is an outline, not a panel, and the offset shadow is
@@ -221,24 +216,25 @@ body.quiet #stage { padding-bottom: 0; }
 #say::after {
     content: "";
     position: absolute;
-    left: 50%;
-    clip-path: polygon(50% 0, 0 100%, 100% 100%);
+    /* Points left at the mouth now the balloon sits to the right of it. */
+    clip-path: polygon(0 50%, 100% 0, 100% 100%);
 }
 
 #say::before {
-    top: -17px;
-    width: 30px;
-    height: 18px;
+    left: -17px;
+    top: 24px;
+    width: 18px;
+    height: 30px;
     background: var(--balloon);
-    transform: translateX(-50%);
 }
 
 /* The fill sits a little lower and narrower, leaving the ink showing as the
    outline, and overlaps the body by a pixel to hide the seam. */
 #say::after {
-    top: -13px;
-    width: 22px;
-    height: 15px;
+    left: -13px;
+    top: 28px;
+    width: 15px;
+    height: 22px;
     background: #ffffff;
     transform: translateX(-50%);
 }
@@ -259,6 +255,24 @@ body.quiet #stage { padding-bottom: 0; }
    instead of against the bar, which is what lets it go anywhere on screen.
    The tail goes with it: it pointed at the mouth, and once the balloon is
    somewhere else it would be pointing at nothing. */
+/* Narrow enough and there is no room beside the face at all. The balloon
+   goes back to the middle, but stays level with the mouth rather than
+   hanging below the chin, so it covers the drawing instead of the ask box.
+   Losing sight of the face for a moment beats losing sight of what you are
+   typing. The tail goes with it: the mouth is behind the balloon now. */
+@media (max-width: 820px) {
+    #say:not(.placed) {
+        left: 20px;
+        right: 20px;
+        width: auto;
+        max-width: none;
+        text-align: center;
+    }
+
+    #say:not(.placed)::before,
+    #say:not(.placed)::after { display: none; }
+}
+
 #say.placed {
     position: fixed;
     right: auto;

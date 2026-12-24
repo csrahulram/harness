@@ -484,6 +484,15 @@ pre.failure {
         radial-gradient(circle, #dcdce1 1px, transparent 1px) 0 0 / 22px 22px,
         #fff;
     overflow: auto;
+    cursor: grab;
+    /* The chart is dragged by hand, and a drag that starts on a label would
+       otherwise select the text instead of moving the chart. */
+    overscroll-behavior: contain;
+}
+
+.flow-stage.dragging {
+    cursor: grabbing;
+    user-select: none;
 }
 
 .flow {
